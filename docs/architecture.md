@@ -23,8 +23,10 @@ flowchart LR
     payments -.-> bookkeeping
     payments -.-> merchants
     webhooks -.-> merchants
+    merchants --> bookkeeping
     bookkeeping --> common
     transfers --> common
+    merchants --> common
 ```
 
 Dashed lines are planned.
@@ -34,7 +36,7 @@ Dashed lines are planned.
 | `common` | `Money`, JSON shapes for money, Problem Details helper, idempotency keys. Every module may use it. | done |
 | `bookkeeping` | Accounts, journal entries, postings, balances, statements, integrity checks. Knows nothing about transfers or payments, only entries with references. | done |
 | `transfers` | Deposits, withdrawals and transfers between accounts. | done |
-| `merchants` | Merchants, fee schedules, API keys, webhook settings. | planned |
+| `merchants` | Merchants, fee schedules and API keys. Opens each merchant's balance account through `Ledger`. Webhook settings are planned. | done |
 | `payments` | The payment state machine, holds, fees, refunds, expiry. | planned |
 | `webhooks` | Turns payment events into signed HTTP calls with retries. | planned |
 
@@ -60,7 +62,8 @@ org.codeberg.edryal.ledger
 |   |-- application/        # LedgerService, LedgerQueries, integrity checks
 |   |-- infrastructure/     # repositories (JdbcClient, plain SQL)
 |   `-- web/                # REST endpoints
-`-- transfers/              # everything in one package, most classes package-private
+|-- transfers/              # everything in one package, most classes package-private
+`-- merchants/              # same: public MerchantDirectory, FeeSchedule, Merchant, MerchantId
 ```
 
 Only `bookkeeping` has the full split into domain, application and
@@ -160,11 +163,13 @@ erDiagram
     accounts ||--|| account_balances : "has one"
     accounts ||--o{ postings : "has many"
     journal_entries ||--|{ postings : "has 2 or more"
+    merchants ||--o{ api_keys : "has many"
 ```
 
-`transfers` and `idempotency_keys` belong to other modules, so they have no
-foreign keys into the ledger tables. A transfer stores its `journal_entry_id`
-and account IDs as plain values.
+`transfers`, `merchants` and `idempotency_keys` belong to other modules, so
+they have no foreign keys into the ledger tables. A transfer stores its
+`journal_entry_id` and account IDs as plain values, and a merchant its
+`balance_account_id`.
 
 ### accounts
 
@@ -242,6 +247,29 @@ Indexed on `(account_id, posted_at DESC, id DESC)` for statements.
 | `response_body` | jsonb | |
 | `created_at` | timestamptz | indexed, used to delete keys after 24 hours |
 
+### merchants
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | primary key |
+| `name` | text | |
+| `currency` | char(3) | the only currency the merchant takes payments in |
+| `balance_account_id` | uuid | the merchant's `MERCHANT_BALANCE` account, unique |
+| `fee_basis_points` | int | 0 to 10000, hundredths of a percent: `140` = 1.4% |
+| `fee_fixed` | bigint | minor units, 0 or more |
+| `created_at` | timestamptz | |
+
+### api_keys
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | primary key |
+| `merchant_id` | uuid | references `merchants`, indexed |
+| `key_hash` | bytea | SHA-256 of the key, unique. The key itself is never stored. |
+| `key_prefix` | text | the first 12 characters, e.g. `sk_test_AbCd`, to tell keys apart |
+| `created_at` | timestamptz | |
+| `revoked_at` | timestamptz | empty while the key is active |
+
 `event_publication` is Spring Modulith's own table for events. The schema is
 created by Flyway migrations in `src/main/resources/db/migration`.
 
@@ -249,9 +277,9 @@ created by Flyway migrations in `src/main/resources/db/migration`.
 
 | Level | What | How |
 |---|---|---|
-| Domain | `Money`, entry rules, accounts | Plain JUnit and AssertJ, no Spring |
+| Domain | `Money`, entry rules, accounts, fee rounding | Plain JUnit and AssertJ, no Spring |
 | Module | `bookkeeping` on its own | `@ApplicationModuleTest` with Testcontainers PostgreSQL |
-| HTTP | endpoints, errors, idempotency | `@SpringBootTest` with `RestTestClient` |
+| HTTP | endpoints, errors, idempotency, merchants | `@SpringBootTest` with `RestTestClient` |
 | Architecture | module boundaries | `ModularityTests` |
 | Concurrency | no double spending, no deadlocks | 400 random transfers on 8 threads, then check no balance is negative and the total is unchanged |
 | Integrity | the health checks catch bad data | a test writes a wrong balance on purpose and expects the check to fail |
@@ -268,6 +296,8 @@ created by Flyway migrations in `src/main/resources/db/migration`.
 | Idempotency key in the business transaction | A separate "in progress" record | One commit, no orphaned keys, and the database handles concurrent duplicates. |
 | Plain SQL (`JdbcClient`) for the ledger | JPA everywhere | Append-only tables and an explicit locking query. JPA is planned where objects change state (payments). |
 | Supported currencies from system accounts | A configured list | The database already knows which currencies have accounts, so there's nothing to keep in sync. |
+| Fees in basis points (`140` = 1.4%) | A decimal percentage | Integers are exact, like amounts in cents. |
+| API keys stored as SHA-256 hashes | Storing keys, or a slow hash like bcrypt | A leaked database doesn't leak keys. Keys are 32 random bytes, so a fast hash is safe and can be looked up through a unique index. |
 | Holds as a liability account *(planned)* | A "reserved" column on the wallet | Every movement stays double-entry and shows up in statements. |
 
 ## Known limitations
@@ -277,5 +307,6 @@ created by Flyway migrations in `src/main/resources/db/migration`.
   the same with holds and fees. Possible fixes: splitting system accounts into
   several sub-accounts, or not keeping a locked running balance for them.
 - No currency conversion, partial captures, chargebacks or disputes.
-- No authentication yet. Every endpoint is open until Keycloak and API keys are
-  added.
+- No authentication yet. Every endpoint is open until Keycloak is added and
+  merchant API keys are checked on requests.
+- One currency per merchant.

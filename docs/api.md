@@ -26,7 +26,8 @@ which way the money moves.
 | `POST` | `/v1/withdrawals` | money goes out | required |
 | `POST` | `/v1/transfers` | money moves between two accounts | required |
 | `GET` | `/v1/transfers/{id}` | a deposit, withdrawal or transfer | - |
-| `POST` | `/v1/merchants` *(planned)* | create a merchant | - |
+| `POST` | `/v1/merchants` | create a merchant, returns its API key once | - |
+| `GET` | `/v1/merchants/{id}` | a merchant, without its API key | - |
 | `POST` | `/v1/payments` *(planned)* | authorize a payment | required |
 | `GET` | `/v1/payments/{id}` *(planned)* | a payment | - |
 | `POST` | `/v1/payments/{id}/capture` *(planned)* | capture | required |
@@ -88,6 +89,39 @@ Location: /v1/transfers/d85a3f44-...
 Deposits take `account_id` instead of the two account fields, and so do
 withdrawals. Their responses leave out the missing side.
 
+### Create a merchant
+
+```http
+POST /v1/merchants
+Content-Type: application/json
+
+{"name": "Coffee Shop", "currency": "EUR", "fee_basis_points": 140, "fee_fixed": 25}
+```
+
+```http
+HTTP/1.1 201 Created
+Location: /v1/merchants/5c0e2f1a-...
+
+{
+  "id": "5c0e2f1a-...",
+  "name": "Coffee Shop",
+  "currency": "EUR",
+  "balance_account_id": "a41d7c09-...",
+  "fee_basis_points": 140,
+  "fee_fixed": 25,
+  "created_at": "2026-12-01T16:45:10.123456Z",
+  "api_key": "sk_test_3q2-7wEe..."
+}
+```
+
+- The fee is `fee_basis_points` hundredths of a percent plus `fee_fixed` minor
+  units, both in the merchant's currency. `140` and `25` mean 1.4% + 0.25 EUR.
+- `fee_basis_points` is 0 to 10000, `fee_fixed` is 0 or more.
+- Creating a merchant also opens its balance account, where captured payments
+  will be paid in.
+- `api_key` is only in this response. Only a hash is stored, so it can't be
+  shown again.
+
 ### Statement
 
 ```http
@@ -145,8 +179,8 @@ Errors follow RFC 9457 Problem Details (`application/problem+json`):
 |---|---|---|
 | 400 | `missing-idempotency-key` | no or invalid `Idempotency-Key` |
 | 400 | `invalid-cursor` | a `cursor` this API didn't produce |
-| 400 | *(no type)* | invalid JSON, a missing field, a bad UUID, `limit` out of range |
-| 404 | `not-found` | unknown account, entry or transfer |
+| 400 | *(no type)* | invalid JSON, a missing field, a bad UUID, a value out of range |
+| 404 | `not-found` | unknown account, entry, transfer or merchant |
 | 409 | `duplicate-reference` | an entry with this reference was already posted |
 | 422 | `insufficient-funds` | not enough money |
 | 422 | `currency-mismatch` | the amount's currency isn't the account's |
@@ -162,8 +196,8 @@ Planned: `401`/`403` once authentication exists, and `409 invalid-state-transiti
 There's no authentication yet. Planned:
 
 - **Operators** (back office): OAuth2 JWTs from Keycloak, with roles.
-- **Merchants**: API keys (`Authorization: Bearer sk_test_...`), shown once and
-  stored as a hash.
+- **Merchants**: API keys (`Authorization: Bearer sk_test_...`). Keys are
+  already created and stored as hashes, but not checked on requests yet.
 
 ## Webhooks *(planned)*
 
