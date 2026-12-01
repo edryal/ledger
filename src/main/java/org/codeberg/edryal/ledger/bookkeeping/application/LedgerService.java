@@ -5,6 +5,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Currency;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.codeberg.edryal.ledger.bookkeeping.AccountId;
@@ -69,6 +70,12 @@ class LedgerService implements Ledger {
         AccountId id = accounts.findIdByCode(code).orElseThrow(() -> new UnsupportedCurrencyException(currency));
         systemAccounts.put(code, id);
         return id;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<Currency> supportedCurrencies() {
+        return accounts.findSystemCurrencies();
     }
 
     @Override

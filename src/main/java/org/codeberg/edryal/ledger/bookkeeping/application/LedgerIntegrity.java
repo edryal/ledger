@@ -28,7 +28,6 @@ public class LedgerIntegrity {
         problems.addAll(integrity.unbalancedEntries());
         problems.addAll(integrity.balanceMismatches());
         problems.addAll(integrity.trialBalanceDifferences());
-        problems.addAll(integrity.nonZeroHolds());
         return problems;
     }
 }

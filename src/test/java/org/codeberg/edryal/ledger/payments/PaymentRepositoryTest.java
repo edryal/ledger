@@ -4,11 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 
 import org.codeberg.edryal.ledger.TestcontainersConfiguration;
 import org.codeberg.edryal.ledger.bookkeeping.AccountId;
 import org.codeberg.edryal.ledger.common.Money;
 import org.codeberg.edryal.ledger.merchants.MerchantId;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -21,6 +25,15 @@ class PaymentRepositoryTest {
 
     @Autowired
     PaymentRepository payments;
+
+    private final List<UUID> created = new ArrayList<>();
+
+    // These payments are saved without posting their holds, which the payments health check would report.
+    // Other test classes share this database, so remove them again.
+    @AfterEach
+    void deleteCreatedPayments() {
+        payments.deleteAllById(created);
+    }
 
     @Test
     void savesAndLoadsAPayment() {
@@ -65,8 +78,8 @@ class PaymentRepositoryTest {
         assertThat(payments.findById(id).orElseThrow().status()).isEqualTo(PaymentStatus.CAPTURED);
     }
 
-    private static Payment newPayment() {
-        return Payment.authorized(
+    private Payment newPayment() {
+        Payment payment = Payment.authorized(
                 PaymentId.newId(),
                 MerchantId.newId(),
                 AccountId.newId(),
@@ -74,5 +87,7 @@ class PaymentRepositoryTest {
                 Money.of(61, "EUR"),
                 "Flat white and croissant",
                 Instant.now());
+        created.add(payment.id().value());
+        return payment;
     }
 }

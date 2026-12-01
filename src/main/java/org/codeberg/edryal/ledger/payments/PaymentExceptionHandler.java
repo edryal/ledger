@@ -1,0 +1,42 @@
+package org.codeberg.edryal.ledger.payments;
+
+import org.codeberg.edryal.ledger.common.web.Problems;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+/** Turns payment exceptions into RFC 9457 Problem Details responses. */
+@RestControllerAdvice
+class PaymentExceptionHandler {
+
+    @ExceptionHandler
+    ProblemDetail unauthenticated(UnauthenticatedException e) {
+        return Problems.of(HttpStatus.UNAUTHORIZED, "unauthenticated", "Unauthenticated", e);
+    }
+
+    @ExceptionHandler
+    ProblemDetail paymentNotFound(PaymentNotFoundException e) {
+        return Problems.of(HttpStatus.NOT_FOUND, "not-found", "Payment not found", e);
+    }
+
+    @ExceptionHandler
+    ProblemDetail amountBelowFee(AmountBelowFeeException e) {
+        return Problems.of(HttpStatus.UNPROCESSABLE_CONTENT, "amount-below-fee", "Amount below fee", e);
+    }
+
+    @ExceptionHandler
+    ProblemDetail currencyNotAccepted(CurrencyNotAcceptedException e) {
+        return Problems.of(HttpStatus.UNPROCESSABLE_CONTENT, "currency-mismatch", "Currency mismatch", e);
+    }
+
+    @ExceptionHandler
+    ProblemDetail invalidStateTransition(InvalidStateTransitionException e) {
+        return Problems.of(HttpStatus.CONFLICT, "invalid-state-transition", "Invalid state transition", e);
+    }
+
+    @ExceptionHandler
+    ProblemDetail refundExceedsCaptured(RefundExceedsCapturedException e) {
+        return Problems.of(HttpStatus.UNPROCESSABLE_CONTENT, "refund-exceeds-captured", "Refund exceeds captured", e);
+    }
+}

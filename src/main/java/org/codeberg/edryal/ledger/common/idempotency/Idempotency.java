@@ -29,7 +29,7 @@ public class Idempotency {
     /** Response header set on replayed responses. */
     public static final String REPLAYED_HEADER = "Idempotent-Replayed";
 
-    // Until authentication exists (M5), all requests share one client.
+    // Requests without a known client (deposits, withdrawals, transfers) share one key space until M5.
     private static final String ANONYMOUS_CLIENT = "anonymous";
 
     private final IdempotencyRepository keys;
@@ -41,7 +41,7 @@ public class Idempotency {
     }
 
     /**
-     * Runs {@code action} once per key.
+     * Runs {@code action} once per key, with keys shared by all anonymous requests.
      *
      * @param key          the {@code Idempotency-Key} header value, may be null
      * @param operation    identifies the endpoint, e.g. {@code "POST /v1/transfers"}
@@ -57,13 +57,36 @@ public class Idempotency {
             Object request,
             Class<T> responseType,
             Supplier<ResponseEntity<T>> action) {
+        return execute(ANONYMOUS_CLIENT, key, operation, request, responseType, action);
+    }
+
+    /**
+     * Runs {@code action} once per key and client. Keys only have to be unique per client, so two merchants can
+     * both use {@code "order-1"}.
+     *
+     * @param clientId     who sent the request, e.g. {@code "merchant:<id>"}
+     * @param key          the {@code Idempotency-Key} header value, may be null
+     * @param operation    identifies the endpoint, e.g. {@code "POST /v1/payments"}
+     * @param request      the parsed request body, used to detect a key reused for a different request
+     * @param responseType the response body type, needed to read a stored response back
+     * @throws MissingIdempotencyKeyException if the key is missing, blank or longer than 255 characters
+     * @throws IdempotencyKeyReusedException  if the key was used before with a different request
+     */
+    @Transactional
+    public <T> ResponseEntity<T> execute(
+            String clientId,
+            String key,
+            String operation,
+            Object request,
+            Class<T> responseType,
+            Supplier<ResponseEntity<T>> action) {
         if (key == null || key.isBlank() || key.length() > 255) {
             throw new MissingIdempotencyKeyException();
         }
         byte[] requestHash = hash(operation, request);
 
-        if (!keys.claim(ANONYMOUS_CLIENT, key, requestHash)) {
-            StoredResponse stored = keys.find(ANONYMOUS_CLIENT, key).orElseThrow();
+        if (!keys.claim(clientId, key, requestHash)) {
+            StoredResponse stored = keys.find(clientId, key).orElseThrow();
             if (!Arrays.equals(stored.requestHash(), requestHash)) {
                 throw new IdempotencyKeyReusedException(key);
             }
@@ -76,7 +99,7 @@ public class Idempotency {
                 : response.getHeaders().getLocation().toString();
 
         keys.complete(
-                ANONYMOUS_CLIENT,
+                clientId,
                 key,
                 response.getStatusCode().value(),
                 location,

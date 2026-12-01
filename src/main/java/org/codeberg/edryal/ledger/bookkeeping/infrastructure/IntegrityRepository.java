@@ -84,21 +84,4 @@ public class IntegrityRepository {
         long credits = resultSet.getLong("credits");
         return "%s debits %d but credits %d".formatted(currency, debits, credits);
     }
-
-    /** Holds accounts that are not zero. Becomes "holds = open authorizations" once payments exist (M3). */
-    public List<String> nonZeroHolds() {
-        String sql = """
-                SELECT a.code, b.balance
-                FROM accounts a
-                JOIN account_balances b ON b.account_id = a.id
-                WHERE a.type = 'PLATFORM_HOLDS' AND b.balance <> 0
-                """;
-        return jdbc.sql(sql).query(IntegrityRepository::nonZeroHold).list();
-    }
-
-    private static String nonZeroHold(ResultSet resultSet, int rowNum) throws SQLException {
-        String code = resultSet.getString("code");
-        long balance = resultSet.getLong("balance");
-        return "%s is %d but no authorizations are open".formatted(code, balance);
-    }
 }

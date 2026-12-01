@@ -1,6 +1,7 @@
 package org.codeberg.edryal.ledger.bookkeeping;
 
 import java.util.Currency;
+import java.util.Set;
 
 import org.codeberg.edryal.ledger.common.Money;
 
@@ -39,4 +40,7 @@ public interface Ledger {
      * @throws CurrencyMismatchException   if a posting's currency differs from its account's
      */
     PostResult post(PostEntry command);
+
+    /** The currencies the platform has system accounts for. */
+    Set<Currency> supportedCurrencies();
 }

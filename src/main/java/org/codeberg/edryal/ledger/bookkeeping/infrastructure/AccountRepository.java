@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.Currency;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -110,5 +111,10 @@ public class AccountRepository {
                 WHERE account_id = :id
                 """;
         jdbc.sql(sql).param("balance", balance).param("id", id.value()).update();
+    }
+
+    public Set<Currency> findSystemCurrencies() {
+        String sql = "SELECT DISTINCT currency FROM accounts WHERE type = 'PLATFORM_CASH'";
+        return jdbc.sql(sql).query((resultSet, rowNum) -> Currency.getInstance(resultSet.getString("currency"))).set();
     }
 }
