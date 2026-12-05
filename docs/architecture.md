@@ -38,7 +38,7 @@ Dashed lines are planned.
 | `bookkeeping` | Accounts, journal entries, postings, balances, statements, integrity checks. Knows nothing about transfers or payments, only entries with references. | done |
 | `transfers` | Deposits, withdrawals and transfers between accounts. | done |
 | `merchants` | Merchants, fee schedules and API keys. Opens each merchant's balance account through `Ledger`. Webhook settings are planned. | done |
-| `payments` | The payment state machine: authorize, capture, void, refunds. Holds integrity check. Expiry is planned. | done except expiry |
+| `payments` | The payment state machine: authorize, capture, void, refunds, expiry. Holds integrity check. Publishes payment events. | done |
 | `webhooks` | Turns payment events into signed HTTP calls with retries. | planned |
 
 Rules between modules:
@@ -46,8 +46,9 @@ Rules between modules:
 - **Moving money is a direct call** inside the caller's transaction.
   `transfers` and `payments` call the `Ledger` interface and wait for the
   result. `payments` finds merchants through `MerchantDirectory`.
-- **Side effects will be events** *(planned)*, stored in the same transaction
-  (transactional outbox) and delivered after commit.
+- **Side effects are events**, stored in the same transaction (transactional
+  outbox) and delivered after commit. `payments` publishes them, the
+  `webhooks` module will listen *(planned)*.
 - No dependency cycles. Each module owns its tables and never reads another
   module's tables.
 
@@ -182,11 +183,65 @@ Each one follows the same steps inside the idempotency transaction:
 | capture | Dr holds amount, Cr merchant balance net, Cr fees fee |
 | void | Dr holds amount, Cr customer amount |
 | refund | Dr merchant balance refund, Cr customer refund |
+| expire | Dr holds amount, Cr customer amount |
 
 Capture and void can't be rejected, because holds always contains the money
 of an `AUTHORIZED` payment. A refund can be: if the merchant's balance is too
 low, the service throws and the whole transaction, including the payment
 change, rolls back.
+
+## Expiring authorizations
+
+`AuthorizationExpiryScheduler` runs every minute and calls
+`AuthorizationExpiry.expireDue(now)`:
+
+1. Find up to 100 `AUTHORIZED` payments with `expires_at <= now`, oldest
+   first. The partial index `WHERE status = 'AUTHORIZED'` keeps this fast,
+   however many old payments there are.
+2. Expire each one in **its own transaction**, the same way as a void. One
+   failure doesn't undo the others.
+3. A merchant may void at the same moment. Then `@Version` or the status check
+   stops one of the two, and the job skips the payment.
+
+The scheduler is only a trigger. `ledger.payments.expiry.enabled=false` turns
+it off, which the tests do (`src/test/resources/config/application.yaml`), so a
+background run never changes a payment in the middle of a test. Tests call
+`AuthorizationExpiry` directly instead.
+
+## Payment events
+
+Each change publishes a `PaymentEvent`: a sealed interface with one record per
+change (`Authorized`, `Declined`, `Captured`, `Voided`, `Expired`,
+`Refunded`), like `PostResult`. The records are in the `payments` base package,
+so other modules can listen to them.
+
+```mermaid
+sequenceDiagram
+    participant S as PaymentService
+    participant R as Event registry
+    participant DB as PostgreSQL
+    participant L as Listener (webhooks, planned)
+
+    S->>R: publishEvent(Captured)
+    R->>DB: INSERT event_publication (same transaction)
+    S->>DB: COMMIT
+    R-)L: on(Captured), async, after commit
+    L-->>R: done
+    R->>DB: mark the publication completed
+```
+
+- `ApplicationEventPublisher.publishEvent` is called inside the business
+  transaction. Spring Modulith stores one row per listener in
+  `event_publication` before the commit. If the transaction rolls back, the
+  row goes with it and no listener runs.
+- Listeners use `@ApplicationModuleListener`: after commit, asynchronously, in
+  their own transaction. Spring Modulith turns on async execution by itself.
+- If a listener fails, its publication stays incomplete in the table. That's
+  the transactional outbox: an event can't be lost between the commit and the
+  listener. Sending incomplete publications again (on restart or on a
+  schedule) comes with the webhooks listener *(planned)*.
+- With no listener, nothing is stored. Rows appear once the webhooks module
+  listens.
 
 ## Payments with JPA
 
@@ -391,7 +446,8 @@ the refund before it updates the payment, so with one, two concurrent refunds
 would fail on the constraint (`500`) before `@Version` could answer `409`. The
 unique ledger reference already refuses a number used twice.
 
-`event_publication` is Spring Modulith's own table for events. The schema is
+`event_publication` is Spring Modulith's own table for events: one row per
+event and listener, the event as JSON, and when it was completed. The schema is
 created by Flyway migrations in `src/main/resources/db/migration`.
 
 ## Testing
@@ -404,6 +460,8 @@ created by Flyway migrations in `src/main/resources/db/migration`.
 | Architecture | module boundaries | `ModularityTests` |
 | Concurrency | no double spending, no deadlocks | 400 random transfers on 8 threads, then check no balance is negative and the total is unchanged. Concurrent capture and void, and concurrent refunds, then check only the winners moved money. |
 | Integrity | the health checks catch bad data | tests write a wrong balance, or an authorization without holds, on purpose and expect the check to fail |
+| Expiry | due payments expire, others don't, races with void | tests move one payment's `expires_at` into the past and call `AuthorizationExpiry` themselves |
+| Events | exact payloads, none for failed or replayed requests, stored and read back | a test `@ApplicationModuleListener` records events, and the `event_publication` rows are counted |
 
 ## Design decisions
 
@@ -425,6 +483,9 @@ created by Flyway migrations in `src/main/resources/db/migration`.
 | Supported currencies from system accounts | A configured list | The database already knows which currencies have accounts, so there's nothing to keep in sync. |
 | Fees in basis points (`140` = 1.4%) | A decimal percentage | Integers are exact, like amounts in cents. |
 | API keys stored as SHA-256 hashes | Storing keys, or a slow hash like bcrypt | A leaked database doesn't leak keys. Keys are 32 random bytes, so a fast hash is safe and can be looked up through a unique index. |
+| Payment events as a sealed interface of records | One class per event, or a generic event with a type field | Like `PostResult`: one type to listen to, and an exhaustive `switch` in the listener. |
+| One transaction per expired payment | One transaction for the whole batch | A payment the merchant changed at the same moment fails alone, and the rest still expire. |
+| Capture refused from `expires_at`, void allowed | Allowing both until the job runs | An expired authorization must not pay the merchant. Voiding gives the money back like expiring does. |
 | Holds as a liability account | A "reserved" column on the wallet | Every movement stays double-entry and shows up in statements. |
 
 ## Known limitations

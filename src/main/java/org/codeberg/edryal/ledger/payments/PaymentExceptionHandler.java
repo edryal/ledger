@@ -37,6 +37,11 @@ class PaymentExceptionHandler {
     }
 
     @ExceptionHandler
+    ProblemDetail authorizationExpired(AuthorizationExpiredException e) {
+        return Problems.of(HttpStatus.CONFLICT, "authorization-expired", "Authorization expired", e);
+    }
+
+    @ExceptionHandler
     ProblemDetail refundExceedsCaptured(RefundExceedsCapturedException e) {
         return Problems.of(HttpStatus.UNPROCESSABLE_CONTENT, "refund-exceeds-captured", "Refund exceeds captured", e);
     }

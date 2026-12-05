@@ -122,6 +122,46 @@ class PaymentTest {
     }
 
     @Test
+    void captureIsRefusedFromTheMomentTheAuthorizationExpires() {
+        Payment payment = authorized(2599, 61);
+
+        assertThatThrownBy(() -> payment.capture(payment.expiresAt())).isInstanceOf(AuthorizationExpiredException.class)
+                .hasMessageContaining("2026-12-08T10:00:00Z");
+        assertThatThrownBy(() -> payment.capture(payment.expiresAt().plusSeconds(3600)))
+                .isInstanceOf(AuthorizationExpiredException.class);
+        assertThat(payment.status()).isEqualTo(PaymentStatus.AUTHORIZED);
+        assertThat(payment.updatedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void captureWorksUntilOneMicrosecondBeforeExpiry() {
+        Payment payment = authorized(2599, 61);
+
+        payment.capture(payment.expiresAt().minusNanos(1_000));
+
+        assertThat(payment.status()).isEqualTo(PaymentStatus.CAPTURED);
+    }
+
+    @Test
+    void voidStillWorksAfterExpiry() {
+        Payment payment = authorized(2599, 61);
+
+        payment.voidAuthorization(payment.expiresAt().plusSeconds(3600));
+
+        assertThat(payment.status()).isEqualTo(PaymentStatus.VOIDED);
+    }
+
+    @Test
+    void expiryChecksTheStatusBeforeTheTime() {
+        Payment captured = captured(2599, 61);
+        Payment declined = declined(2599, 61);
+        Instant late = NOW.plus(Payment.AUTHORIZATION_LIFETIME).plusSeconds(60);
+
+        assertThatThrownBy(() -> captured.expire(late)).isInstanceOf(InvalidStateTransitionException.class);
+        assertThatThrownBy(() -> declined.expire(late)).isInstanceOf(InvalidStateTransitionException.class);
+    }
+
+    @Test
     void expiresOnlyAfterTheLifetime() {
         Payment payment = authorized(2599, 61);
 
@@ -129,6 +169,7 @@ class PaymentTest {
 
         payment.expire(payment.expiresAt());
         assertThat(payment.status()).isEqualTo(PaymentStatus.EXPIRED);
+        assertThat(payment.updatedAt()).isEqualTo(payment.expiresAt());
     }
 
     private static Payment authorized(long amount, long fee) {

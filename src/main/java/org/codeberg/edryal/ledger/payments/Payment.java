@@ -136,8 +136,15 @@ class Payment {
         return new Payment(id, merchantId, customerAccount, amount, fee, description, PaymentStatus.DECLINED, now);
     }
 
+    /**
+     * @throws AuthorizationExpiredException from {@code expiresAt} on, the same instant {@link #expire} allows. Voiding
+     *                                       is still allowed then, it gives the money back like expiring does.
+     */
     void capture(Instant now) {
         requireStatus("capture", PaymentStatus.AUTHORIZED);
+        if (!now.isBefore(expiresAt)) {
+            throw new AuthorizationExpiredException(id(), expiresAt);
+        }
         changeStatus(PaymentStatus.CAPTURED, now);
     }
 

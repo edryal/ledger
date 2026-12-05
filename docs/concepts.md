@@ -12,8 +12,8 @@ The ideas behind the ledger, with two worked examples. No code needed.
 | **Balance** | The total of an account's postings. It's stored for fast reads and can always be recomputed from the postings. |
 | **Transfer** | A deposit (money comes in), a withdrawal (money goes out) or a move between two accounts. |
 | **Idempotency key** | A unique key the client sends with each request that moves money. Sending the same request again with the same key returns the first answer instead of running twice. |
-| **Hold** *(planned)* | Money reserved by a card-style payment. It has left the customer's balance but hasn't reached the merchant yet. |
-| **Payment** *(planned)* | A merchant charging a customer: authorize, then capture or void, then optionally refund. |
+| **Hold** | Money reserved by a card-style payment. It has left the customer's balance but hasn't reached the merchant yet. |
+| **Payment** | A merchant charging a customer: authorize, then capture or void, then optionally refund. |
 
 ## Debits and credits
 
@@ -90,7 +90,7 @@ Assets (100.00) = liabilities (75.00 + 25.00).
 | Catalin sends two different 60.00 EUR transfers at the same time | Both need Catalin's balance, so one waits for the other. The second sees 15.00 EUR left and gets `422 insufficient-funds`. |
 | Catalin -> Bob and Bob -> Catalin at the same time | Balances are always locked in the same order, so they wait instead of deadlocking. |
 
-## Example 2: a card payment *(planned)*
+## Example 2: a card payment
 
 Catalin (75.00 EUR after example 1) pays 25.99 EUR at Coffee Shop. Coffee Shop
 pays a fee of **1.4% + 0.25 EUR** per payment.
@@ -115,7 +115,9 @@ stateDiagram-v2
 ```
 
 Any other step, such as capturing a voided payment, is refused with
-`409 invalid-state-transition`.
+`409 invalid-state-transition`. Capturing after the 7 days is refused with
+`409 authorization-expired`, even before the job has expired the payment.
+Voiding still works then.
 
 ### 1. Authorize 25.99 EUR
 

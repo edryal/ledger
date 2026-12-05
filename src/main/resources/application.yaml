@@ -22,3 +22,10 @@ spring:
       hibernate:
         jdbc:
           "[time_zone]": UTC
+
+ledger:
+  payments:
+    expiry:
+      # Expires authorizations older than 7 days. Turned off in tests, see src/test/resources/config/application.yaml.
+      enabled: true
+      interval: PT1M

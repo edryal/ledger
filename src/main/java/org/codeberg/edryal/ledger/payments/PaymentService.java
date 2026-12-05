@@ -12,6 +12,7 @@ import org.codeberg.edryal.ledger.bookkeeping.Posting;
 import org.codeberg.edryal.ledger.bookkeeping.SystemAccount;
 import org.codeberg.edryal.ledger.common.Money;
 import org.codeberg.edryal.ledger.merchants.Merchant;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,6 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>Capture, void and refund first change the payment and flush it, then post. The flush runs the
  * {@code UPDATE ... WHERE version = ?} right away, so if another request changed the payment in the meantime, this
  * one fails before any money moves.
+ *
+ * <p>Every change publishes a {@link PaymentEvent} once its money has moved. The event is part of the transaction: if
+ * the request fails later, it rolls back with everything else and no listener sees it.
  */
 @Service
 @Transactional
@@ -28,10 +32,12 @@ class PaymentService {
 
     private final Ledger ledger;
     private final PaymentRepository payments;
+    private final ApplicationEventPublisher events;
 
-    PaymentService(Ledger ledger, PaymentRepository payments) {
+    PaymentService(Ledger ledger, PaymentRepository payments, ApplicationEventPublisher events) {
         this.ledger = ledger;
         this.payments = payments;
+        this.events = events;
     }
 
     /**
@@ -61,7 +67,27 @@ class PaymentService {
             case PostResult.Rejected rejected -> Payment
                     .declined(id, merchant.id(), customerAccount, amount, fee, description, now);
         };
-        return payments.save(payment);
+        payments.save(payment);
+        events.publishEvent(authorizedOrDeclined(payment));
+        return payment;
+    }
+
+    private static PaymentEvent authorizedOrDeclined(Payment payment) {
+        if (payment.status() == PaymentStatus.DECLINED) {
+            return new PaymentEvent.Declined(
+                    payment.id(),
+                    payment.merchantId(),
+                    payment.customerAccount(),
+                    payment.amount(),
+                    payment.createdAt());
+        }
+        return new PaymentEvent.Authorized(
+                payment.id(),
+                payment.merchantId(),
+                payment.customerAccount(),
+                payment.amount(),
+                payment.fee(),
+                payment.createdAt());
     }
 
     /**
@@ -84,6 +110,14 @@ class PaymentService {
         }
 
         postAlwaysAccepted(new PostEntry("payment:" + id + ":capture", payment.description(), postings));
+        PaymentEvent.Captured event = new PaymentEvent.Captured(
+                payment.id(),
+                payment.merchantId(),
+                amount,
+                payment.fee(),
+                payment.net(),
+                payment.updatedAt());
+        events.publishEvent(event);
         return payment;
     }
 
@@ -93,18 +127,46 @@ class PaymentService {
         payment.voidAuthorization(Instant.now());
         payments.flush();
 
-        Money amount = payment.amount();
-        AccountId holds = ledger.systemAccount(SystemAccount.HOLDS, amount.currency());
-        var entry = new PostEntry(
-                "payment:" + id + ":void",
-                payment.description(),
-                List.of(Posting.debit(holds, amount), Posting.credit(payment.customerAccount(), amount)));
-
-        postAlwaysAccepted(entry);
+        releaseHold(payment, "void");
+        var voided = new PaymentEvent.Voided(payment.id(), payment.merchantId(), payment.amount(), payment.updatedAt());
+        events.publishEvent(voided);
         return payment;
     }
 
-    // Capture and void take money out of holds, which always contains it while the payment is AUTHORIZED.
+    /**
+     * Expires an authorization whose time is up and gives the money back: Dr holds, Cr customer. Called by
+     * {@link AuthorizationExpiry}, not by merchants.
+     *
+     * @throws InvalidStateTransitionException if the payment isn't {@code AUTHORIZED} anymore
+     * @throws IllegalStateException           if the payment's time isn't up at {@code now}
+     */
+    Payment expire(PaymentId id, Instant now) {
+        Payment payment = payments.findById(id.value()).orElseThrow(() -> new PaymentNotFoundException(id));
+        payment.expire(now);
+        payments.flush();
+
+        releaseHold(payment, "expire");
+        var expired = new PaymentEvent.Expired(
+                payment.id(),
+                payment.merchantId(),
+                payment.amount(),
+                payment.updatedAt());
+        events.publishEvent(expired);
+        return payment;
+    }
+
+    // Void and expire both give the held amount back to the customer.
+    private void releaseHold(Payment payment, String action) {
+        Money amount = payment.amount();
+        AccountId holds = ledger.systemAccount(SystemAccount.HOLDS, amount.currency());
+        var entry = new PostEntry(
+                "payment:" + payment.id() + ":" + action,
+                payment.description(),
+                List.of(Posting.debit(holds, amount), Posting.credit(payment.customerAccount(), amount)));
+        postAlwaysAccepted(entry);
+    }
+
+    // Capture, void and expire take money out of holds, which always contains it while the payment is AUTHORIZED.
     // A rejection would mean the books are already wrong.
     private void postAlwaysAccepted(PostEntry entry) {
         switch (ledger.post(entry)) {
@@ -132,7 +194,17 @@ class PaymentService {
         var entry = new PostEntry("payment:" + id + ":refund:" + refund.number(), payment.description(), postings);
 
         return switch (ledger.post(entry)) {
-            case PostResult.Posted posted -> refund;
+            case PostResult.Posted posted -> {
+                PaymentEvent.Refunded event = new PaymentEvent.Refunded(
+                        payment.id(),
+                        payment.merchantId(),
+                        refund.id(),
+                        amount,
+                        payment.refunded(),
+                        refund.createdAt());
+                events.publishEvent(event);
+                yield refund;
+            }
             case PostResult.Rejected rejected -> {
                 Money available = ledger.balanceOf(rejected.accountId());
                 throw new InsufficientFundsException(rejected.accountId(), available, amount);

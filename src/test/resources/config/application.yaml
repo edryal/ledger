@@ -1,0 +1,8 @@
+# Loaded on top of src/main/resources/application.yaml in tests and in spring-boot:test-run.
+# Spring Boot reads config/application.yaml after application.yaml, so these values win.
+
+ledger:
+  payments:
+    expiry:
+      # Tests call AuthorizationExpiry themselves. A background run could expire a test's payment halfway through.
+      enabled: false

@@ -2,7 +2,8 @@
 
 A double-entry ledger with a payments API on top, built as a modular monolith
 with Java 25, Spring Boot 4, Spring Modulith and PostgreSQL. People keep money in
-wallets and send it to each other, and soon they'll be able to pay shops too.
+wallets, send it to each other and pay shops, which can capture, void and
+refund those payments.
 Every movement of money is recorded in an append-only journal, so every balance
 can be explained and audited.
 
@@ -76,7 +77,7 @@ them with examples.
 |---|---|
 | Wallets, journal entries, statements, integrity checks | done |
 | Deposits, withdrawals, transfers, idempotency keys | done |
-| Merchants and card-style payments (authorize, capture, void, refund) | next |
+| Merchants and card-style payments (authorize, capture, void, refund, expiry, events) | done |
 | Signed webhooks with retries | planned |
 | Authentication (Keycloak, API keys) and OpenAPI docs | planned |
 
@@ -126,8 +127,8 @@ through events, so they could become their own services later.
 **Why plain SQL instead of JPA for the ledger?**
 Ledger tables are append-only and the critical query is a locking `SELECT` in a
 specific order. Plain SQL through `JdbcClient` keeps that explicit. JPA is a
-better fit for objects that change over time, so it's planned for payments,
-which move through states like authorized and captured.
+better fit for objects that change over time, so payments use it. They move
+through states like authorized and captured.
 
 **What stops bad data if the code has a bug?**
 The database itself. Triggers reject any `UPDATE` or `DELETE` on journal

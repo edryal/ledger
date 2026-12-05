@@ -169,7 +169,10 @@ Location: /v1/payments/77d5e98c-...
 - `fee` is calculated from the merchant's fee schedule and stored on the
   payment. `net` is what the merchant will receive: `amount - fee`.
 - `amount` must be in the merchant's currency and more than the fee.
-- `expires_at` is 7 days after `created_at`. Expiry itself is *(planned)*.
+- `expires_at` is 7 days after `created_at`. From then on the payment can't be
+  captured (`409 authorization-expired`), but it can still be voided. Within
+  about a minute a background job expires it: the amount goes back to the
+  customer and the status becomes `EXPIRED`.
 - `description` is optional, up to 255 characters.
 
 ### Get a payment
@@ -202,6 +205,7 @@ HTTP/1.1 200 OK
 - **Void** (`POST /v1/payments/{id}/void`) cancels the authorization and the
   amount goes back to the customer. The status becomes `VOIDED`.
 - Both need an `AUTHORIZED` payment, otherwise `409 invalid-state-transition`.
+- Capture must happen before `expires_at`, otherwise `409 authorization-expired`.
 - Neither has a body. The response is the payment, like `GET`.
 
 ### Refund
@@ -303,6 +307,7 @@ Errors follow RFC 9457 Problem Details (`application/problem+json`):
 | 404 | `not-found` | unknown account, entry, transfer, merchant or payment, or another merchant's payment |
 | 409 | `duplicate-reference` | an entry with this reference was already posted |
 | 409 | `invalid-state-transition` | the payment's status doesn't allow it, e.g. capturing a voided payment |
+| 409 | `authorization-expired` | capturing a payment whose `expires_at` has passed |
 | 409 | `concurrent-modification` | another request changed the payment at the same moment. Load it and try again. |
 | 422 | `insufficient-funds` | not enough money, also a merchant balance that doesn't cover a refund |
 | 422 | `currency-mismatch` | the amount's currency isn't the account's, or a payment isn't in the merchant's currency |
@@ -325,7 +330,9 @@ Planned: `403` once operator roles exist.
 
 ## Webhooks *(planned)*
 
-Payment events will be sent to the merchant's URL:
+The app already publishes an event for every payment change (see
+[architecture](architecture.md#payment-events)). Sending them to the
+merchant's URL is planned:
 
 - `payment.authorized`, `payment.declined`, `payment.captured`,
   `payment.voided`, `payment.expired`, `payment.refunded`

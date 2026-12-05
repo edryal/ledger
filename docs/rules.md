@@ -100,12 +100,25 @@ on its own, as a safety net.
 - Two changes to the same payment at the same time: one wins, the other gets a
   `409`. Only one of them ever moves money.
 
-*(planned)*
+- Authorizations not captured within **7 days** (`expires_at`) expire. A job
+  checks every minute and books Dr holds, Cr customer, with the reference
+  `payment:<id>:expire`. The status becomes `EXPIRED`.
+- From `expires_at` on, capture is refused with `409 authorization-expired`,
+  even before the job has run. Void still works, it gives the money back just
+  like expiring.
+- If a merchant voids while the job expires the same payment, only one of them
+  happens and the money goes back once.
 
-- Authorizations not captured within **7 days** expire and the money goes back
-  to the customer. `expires_at` is already set on every payment. Until the
-  expiry job exists, an `AUTHORIZED` payment past `expires_at` can still be
-  captured or voided.
+## Payment events
+
+- Every successful change publishes exactly one event:
+  `PaymentEvent.Authorized`, `Declined`, `Captured`, `Voided`, `Expired` or
+  `Refunded`.
+- The event is published in the same transaction as the change. If the
+  request fails, it isn't published, even if the payment was already changed
+  in memory.
+- An idempotent replay returns the stored response and publishes nothing.
+- An event's `occurredAt` is the same instant the payment or refund stores.
 
 ## Time and identifiers
 
