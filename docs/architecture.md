@@ -359,6 +359,10 @@ Append-only, like `journal_entries`.
 
 Indexed on `(account_id, posted_at DESC, id DESC)` for statements.
 
+`journal_entries` is indexed on `(posted_at DESC, id DESC)`, so the journal
+list reads one page at a time. A page loads its postings with one more query
+(`WHERE entry_id IN (...)`), not one query per entry.
+
 ### transfers
 
 | Column | Type | Notes |

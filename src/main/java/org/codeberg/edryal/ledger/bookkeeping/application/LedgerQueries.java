@@ -47,6 +47,24 @@ public class LedgerQueries {
         return new StatementPage(List.copyOf(page), Optional.of(new Cursor(last.postedAt(), last.postingId())));
     }
 
+    /** One page of the whole journal, newest first, each entry with all its postings. */
+    public JournalPage journal(Optional<Cursor> after, int limit) {
+        // Ask for one extra entry: if it comes back, there is another page.
+        List<JournalEntry> entries = queries.findJournal(after, limit + 1);
+        if (entries.size() <= limit) {
+            return new JournalPage(entries, Optional.empty());
+        }
+
+        List<JournalEntry> page = entries.subList(0, limit);
+        JournalEntry last = page.getLast();
+        return new JournalPage(List.copyOf(page), Optional.of(new Cursor(last.postedAt(), last.id().value())));
+    }
+
+    /** The platform's own accounts, with their balances, sorted by code. */
+    public List<SystemAccountLine> systemAccounts() {
+        return queries.findSystemAccounts();
+    }
+
     /** @throws JournalEntryNotFoundException if the entry doesn't exist */
     public JournalEntry entry(JournalEntryId id) {
         return queries.findEntry(id).orElseThrow(() -> new JournalEntryNotFoundException(id));

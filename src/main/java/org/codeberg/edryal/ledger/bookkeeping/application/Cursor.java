@@ -6,13 +6,15 @@ import java.util.Base64;
 import java.util.UUID;
 
 /**
- * Position in a statement: the last posting a client has seen.
- * Sent to clients as an opaque string, so they can't build or edit cursors themselves.
+ * Position in a list sorted newest first: the last item a client has seen. In a statement that's a posting, in the
+ * journal an entry. Sent to clients as an opaque string, so they can't build or edit cursors themselves.
+ *
+ * @param id the item's ID, which breaks ties between items posted at the same instant
  */
-public record Cursor(Instant postedAt, UUID postingId) {
+public record Cursor(Instant postedAt, UUID id) {
 
     public String encode() {
-        String raw = postedAt.toString() + "|" + postingId;
+        String raw = postedAt.toString() + "|" + id;
         return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
     }
 

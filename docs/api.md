@@ -21,7 +21,9 @@ which way the money moves.
 | `POST` | `/v1/accounts` | open an account | - |
 | `GET` | `/v1/accounts/{id}` | account with its balance | - |
 | `GET` | `/v1/accounts/{id}/postings` | statement, newest first, paginated | - |
+| `GET` | `/v1/journal-entries` | the whole journal, newest first, paginated | - |
 | `GET` | `/v1/journal-entries/{id}` | one entry with all its postings | - |
+| `GET` | `/v1/system-accounts` | the platform's cash, holds and fees accounts with balances | - |
 | `POST` | `/v1/deposits` | money comes in | required |
 | `POST` | `/v1/withdrawals` | money goes out | required |
 | `POST` | `/v1/transfers` | money moves between two accounts | required |
@@ -263,6 +265,53 @@ GET /v1/accounts/ff97d58c-.../postings?limit=2
 - Pass `next_cursor` back as `?cursor=...` to get the next page. When it's
   missing, you've reached the end.
 - Cursors are opaque. Don't build or change them yourself.
+
+### Journal
+
+```http
+GET /v1/journal-entries?limit=1
+```
+
+```json
+{
+  "data": [
+    {"id": "0193a1c4-...", "reference": "payment:77d5e98c-...:capture", "description": "Coffee beans",
+     "posted_at": "2026-12-05T08:23:41.120345Z",
+     "postings": [
+       {"account_id": "...holds", "direction": "DEBIT", "amount": {"value": 2599, "currency": "EUR"}},
+       {"account_id": "...coffee shop", "direction": "CREDIT", "amount": {"value": 2538, "currency": "EUR"}},
+       {"account_id": "...fees", "direction": "CREDIT", "amount": {"value": 61, "currency": "EUR"}}
+     ]}
+  ],
+  "next_cursor": "MjAyNi0xMi0wNVQwODoy..."
+}
+```
+
+- Every entry in the ledger, newest first, each with all its postings, debits
+  first. Each entry looks like `GET /v1/journal-entries/{id}`.
+- Paged like a statement: `limit` 1 to 100, default 50, and `next_cursor`.
+
+### System accounts
+
+```http
+GET /v1/system-accounts
+```
+
+```json
+{
+  "data": [
+    {"account_id": "...", "code": "platform.cash.EUR", "account": "CASH", "balance": {"value": 100000, "currency": "EUR"}},
+    {"account_id": "...", "code": "platform.fees.EUR", "account": "FEES", "balance": {"value": 61, "currency": "EUR"}},
+    {"account_id": "...", "code": "platform.holds.EUR", "account": "HOLDS", "balance": {"value": 0, "currency": "EUR"}}
+  ]
+}
+```
+
+One per supported currency and kind (`CASH`, `HOLDS`, `FEES`), sorted by code.
+The IDs are what postings in the journal refer to.
+
+Both endpoints show the whole platform. They're open until operator
+authentication exists *(planned, M5)*.
 
 ## Retries and idempotency keys
 
