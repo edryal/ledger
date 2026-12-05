@@ -22,7 +22,9 @@ class AuthorizationExpiryScheduler {
         this.expiry = expiry;
     }
 
-    @Scheduled(fixedDelayString = "${ledger.payments.expiry.interval:PT1M}", initialDelayString = "PT10S")
+    @Scheduled(
+            fixedDelayString = "${ledger.payments.expiry.interval:PT1M}",
+            initialDelayString = "${ledger.payments.expiry.initial-delay:PT10S}")
     void run() {
         expiry.expireDue(Instant.now());
     }

@@ -1,0 +1,12 @@
+{
+  "name": "ledger-demo-recording",
+  "private": true,
+  "description": "Plays the demo dashboard in Chromium, checks the result and records it as GIFs",
+  "type": "module",
+  "scripts": {
+    "record": "node record.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

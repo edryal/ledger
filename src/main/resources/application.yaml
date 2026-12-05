@@ -29,3 +29,5 @@ ledger:
       # Expires authorizations older than 7 days. Turned off in tests, see src/test/resources/config/application.yaml.
       enabled: true
       interval: PT1M
+      # The first run waits until the app has settled after startup.
+      initial-delay: PT10S

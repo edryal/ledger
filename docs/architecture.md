@@ -28,6 +28,7 @@ flowchart LR
     transfers --> common
     merchants --> common
     payments --> common
+    demo --> common
 ```
 
 Dashed lines are planned.
@@ -40,6 +41,7 @@ Dashed lines are planned.
 | `merchants` | Merchants, fee schedules and API keys. Opens each merchant's balance account through `Ledger`. Webhook settings are planned. | done |
 | `payments` | The payment state machine: authorize, capture, void, refunds, expiry. Holds integrity check. Publishes payment events. | done |
 | `webhooks` | Turns payment events into signed HTTP calls with retries. | planned |
+| `demo` | The demo dashboard and its payment bursts. Only with the `demo` profile. Calls the app over HTTP like any client. | done |
 
 Rules between modules:
 
@@ -51,6 +53,9 @@ Rules between modules:
   `webhooks` module will listen *(planned)*.
 - No dependency cycles. Each module owns its tables and never reads another
   module's tables.
+- Demo hooks that must change data directly (tampering with a balance,
+  skipping an authorization's 7 days) live in the module that owns the table,
+  behind `@Profile("demo")`.
 
 ## Package layout
 
@@ -193,7 +198,9 @@ change, rolls back.
 ## Expiring authorizations
 
 `AuthorizationExpiryScheduler` runs every minute and calls
-`AuthorizationExpiry.expireDue(now)`:
+`AuthorizationExpiry.expireDue(now)`. The first run is 10 seconds after
+startup. Both are settings (`ledger.payments.expiry.interval` and
+`initial-delay`), which the demo profile shortens.
 
 1. Find up to 100 `AUTHORIZED` payments with `expires_at <= now`, oldest
    first. The partial index `WHERE status = 'AUTHORIZED'` keeps this fast,
@@ -466,6 +473,8 @@ created by Flyway migrations in `src/main/resources/db/migration`.
 | Integrity | the health checks catch bad data | tests write a wrong balance, or an authorization without holds, on purpose and expect the check to fail |
 | Expiry | due payments expire, others don't, races with void | tests move one payment's `expires_at` into the past and call `AuthorizationExpiry` themselves |
 | Events | exact payloads, none for failed or replayed requests, stored and read back | a test `@ApplicationModuleListener` records events, and the `event_publication` rows are counted |
+| Demo | nothing exists without the profile, tampering is caught and repaired, bursts give exact counts | `@ActiveProfiles("demo")` with a real server port, since the burst sends real HTTP requests |
+| End to end | the dashboard's scenes in a browser | `tools/demo-recording`, run by hand, not part of `./mvnw test` |
 
 ## Design decisions
 

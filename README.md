@@ -9,6 +9,29 @@ can be explained and audited.
 
 ## Demo
 
+![A payment is authorized, captured, partly refunded, and another one is voided](docs/demo/lifecycle.gif)
+
+A live dashboard drives the real API and shows the ledger as it changes:
+balances, the journal with every posting, and the integrity checks. Start the
+app with the `demo` profile and open <http://localhost:8081/demo>:
+
+```sh
+./mvnw spring-boot:run -Dspring-boot.run.profiles=demo
+```
+
+| Scene | What it shows |
+|---|---|
+| Payment lifecycle (above) | authorize, capture with fee, partial refund, void, each a balanced journal entry |
+| [No double spending](docs/demo/double-spend.gif) | 50 payments of 10.00 hit a wallet with 100.00 at the same instant. Exactly 10 pass, the balance ends at 0.00. |
+| [Retry storm](docs/demo/retry-storm.gif) | the same payment is sent 20 times at once with one idempotency key. One payment is created, 19 replies are replays. |
+| [Tamper detection](docs/demo/tamper.gif) | a stored balance is edited by hand. The integrity check turns red and names the account. The balance is rebuilt from the postings, and an attempt to rewrite the journal is refused by the database. |
+| [Expiry](docs/demo/expiry.gif) | an authorization nobody captures expires, and the money goes back to the customer |
+
+The demo endpoints that tamper with data or skip time only exist with the
+`demo` profile.
+
+### Terminal demo
+
 You need JDK 25, Docker, `curl` and `jq`. Run:
 
 ```sh
