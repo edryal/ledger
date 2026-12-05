@@ -20,13 +20,14 @@ split out later.
 ```mermaid
 flowchart LR
     transfers --> bookkeeping
-    payments -.-> bookkeeping
-    payments -.-> merchants
+    payments --> bookkeeping
+    payments --> merchants
     webhooks -.-> merchants
     merchants --> bookkeeping
     bookkeeping --> common
     transfers --> common
     merchants --> common
+    payments --> common
 ```
 
 Dashed lines are planned.
@@ -37,13 +38,14 @@ Dashed lines are planned.
 | `bookkeeping` | Accounts, journal entries, postings, balances, statements, integrity checks. Knows nothing about transfers or payments, only entries with references. | done |
 | `transfers` | Deposits, withdrawals and transfers between accounts. | done |
 | `merchants` | Merchants, fee schedules and API keys. Opens each merchant's balance account through `Ledger`. Webhook settings are planned. | done |
-| `payments` | The payment state machine, holds, fees, refunds, expiry. | planned |
+| `payments` | The payment state machine, authorizations, holds integrity check. Capture, void, refunds and expiry are planned. | authorize done |
 | `webhooks` | Turns payment events into signed HTTP calls with retries. | planned |
 
 Rules between modules:
 
-- **Moving money is a direct call** inside the caller's transaction. `transfers`
-  calls the `Ledger` interface and waits for the result.
+- **Moving money is a direct call** inside the caller's transaction.
+  `transfers` and `payments` call the `Ledger` interface and wait for the
+  result. `payments` finds merchants through `MerchantDirectory`.
 - **Side effects will be events** *(planned)*, stored in the same transaction
   (transactional outbox) and delivered after commit.
 - No dependency cycles. Each module owns its tables and never reads another
@@ -63,7 +65,8 @@ org.codeberg.edryal.ledger
 |   |-- infrastructure/     # repositories (JdbcClient, plain SQL)
 |   `-- web/                # REST endpoints
 |-- transfers/              # everything in one package, most classes package-private
-`-- merchants/              # same: public MerchantDirectory, FeeSchedule, Merchant, MerchantId
+|-- merchants/              # same: public MerchantDirectory, FeeSchedule, Merchant, MerchantId
+`-- payments/               # same, with Payment as a JPA entity
 ```
 
 Only `bookkeeping` has the full split into domain, application and
@@ -80,8 +83,13 @@ public interface Ledger {
     Money balanceOf(AccountId id);
     AccountId systemAccount(SystemAccount account, Currency currency);
     PostResult post(PostEntry command);      // Posted | Rejected
+    Set<Currency> supportedCurrencies();
 }
 ```
+
+`supportedCurrencies()` lists the currencies that have system accounts. The
+payments integrity check uses it to visit every holds account without reading
+bookkeeping's tables.
 
 Insufficient funds comes back as a **value** (`PostResult.Rejected`), not an
 exception. If it were thrown, Spring would mark the shared transaction for
@@ -142,16 +150,60 @@ the database would still refuse a negative balance.
 - If the request fails, the key rolls back with it, so a retry runs again.
 - An hourly job deletes keys older than 24 hours.
 
+## Authorizing a payment
+
+First the controller finds the merchant from the API key
+(`MerchantAuthentication`, temporary until M5). Its ID scopes the idempotency
+key. The rest runs inside the idempotency transaction, like a transfer:
+
+1. Check the amount is in the merchant's currency.
+2. Calculate the fee from the merchant's `FeeSchedule`.
+3. Build the `AUTHORIZED` payment first. Its constructor checks that the
+   amount is more than the fee, so nothing is posted for an invalid payment.
+4. Post Dr customer, Cr holds, with the reference `payment:<id>:authorize`.
+5. Switch on the `PostResult`: `Posted` saves the authorized payment,
+   `Rejected` saves a `DECLINED` one instead. The transaction is still usable
+   because the rejection is a value, not an exception.
+
+## Payments with JPA
+
+The ledger is append-only, so plain SQL fits it. A payment changes over time
+(`AUTHORIZED` -> `CAPTURED` -> `REFUNDED`), which is what JPA is good at:
+load an object, change it, and Hibernate writes the `UPDATE` at commit.
+
+- `Payment` is an `@Entity` with **no setters**. Every change goes through a
+  method like `capture()` or `refund()` that checks the current status first,
+  so an invalid transition can't happen by accident.
+- **`@Version Long version`** gives optimistic locking. Each `UPDATE` adds
+  `WHERE version = ?` and increments it. If another transaction changed the
+  row in between, 0 rows match and Spring throws
+  `ObjectOptimisticLockingFailureException`. Mapping it to
+  `409 concurrent-modification` comes with capture and void *(planned)*.
+- The version is a `Long`, not a `long`: `null` tells Spring Data the payment
+  is new, so `save()` inserts it instead of looking for an existing row.
+- `PaymentRepository` extends `JpaRepository`. `findByIdAndMerchantId` is a
+  derived query, and the sum of open authorizations is a JPQL query.
+- Hibernate runs with `ddl-auto: validate`. Flyway owns the schema, and
+  Hibernate only checks at startup that the entity matches it.
+
 ## Integrity checks
 
-`/actuator/health/ledger` runs four checks in one `REPEATABLE READ` snapshot, so
-they all see the same moment even while entries are being posted:
+Two health indicators each run their checks in one `REPEATABLE READ` snapshot,
+so they see one moment even while entries are being posted.
+
+`/actuator/health/ledger`, in `bookkeeping`:
 
 1. Every entry balances, per currency.
 2. Every stored balance equals the balance recomputed from postings.
 3. Per currency, total debits equal total credits.
-4. Every holds account is zero. Once payments exist, this becomes "holds equal
-   the total of open authorizations".
+
+`/actuator/health/payments`, in `payments`:
+
+4. Every holds account equals the total of the `AUTHORIZED` payments in its
+   currency.
+
+Check 4 lives in `payments` because it needs payments data, and `bookkeeping`
+must not depend on `payments`. Both show up in `/actuator/health`.
 
 These read every posting, which is fine now. With millions of rows they should
 run on a schedule instead of on every health request.
@@ -166,10 +218,11 @@ erDiagram
     merchants ||--o{ api_keys : "has many"
 ```
 
-`transfers`, `merchants` and `idempotency_keys` belong to other modules, so
-they have no foreign keys into the ledger tables. A transfer stores its
-`journal_entry_id` and account IDs as plain values, and a merchant its
-`balance_account_id`.
+`transfers`, `merchants`, `payments` and `idempotency_keys` belong to other
+modules, so they have no foreign keys into the ledger tables or each other. A
+transfer stores its `journal_entry_id` and account IDs as plain values, a
+merchant its `balance_account_id`, and a payment its `merchant_id` and
+`customer_account_id`.
 
 ### accounts
 
@@ -270,6 +323,26 @@ Indexed on `(account_id, posted_at DESC, id DESC)` for statements.
 | `created_at` | timestamptz | |
 | `revoked_at` | timestamptz | empty while the key is active |
 
+### payments
+
+Mapped with JPA.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | primary key |
+| `merchant_id` | uuid | indexed |
+| `customer_account_id` | uuid | the wallet that pays |
+| `amount` | bigint | minor units, above 0 |
+| `currency` | char(3) | the merchant's currency |
+| `fee` | bigint | stored at authorization, 0 or more and below `amount` |
+| `refunded_amount` | bigint | 0 to `amount` |
+| `description` | text | |
+| `status` | text | `AUTHORIZED`, `DECLINED`, `CAPTURED`, `VOIDED`, `EXPIRED`, `PARTIALLY_REFUNDED`, `REFUNDED` |
+| `version` | bigint | for optimistic locking |
+| `created_at` | timestamptz | |
+| `expires_at` | timestamptz | 7 days after `created_at`, partial index where `status = 'AUTHORIZED'` for the expiry job |
+| `updated_at` | timestamptz | |
+
 `event_publication` is Spring Modulith's own table for events. The schema is
 created by Flyway migrations in `src/main/resources/db/migration`.
 
@@ -277,12 +350,12 @@ created by Flyway migrations in `src/main/resources/db/migration`.
 
 | Level | What | How |
 |---|---|---|
-| Domain | `Money`, entry rules, accounts, fee rounding | Plain JUnit and AssertJ, no Spring |
+| Domain | `Money`, entry rules, accounts, fee rounding, payment state machine | Plain JUnit and AssertJ, no Spring |
 | Module | `bookkeeping` on its own | `@ApplicationModuleTest` with Testcontainers PostgreSQL |
-| HTTP | endpoints, errors, idempotency, merchants | `@SpringBootTest` with `RestTestClient` |
+| HTTP | endpoints, errors, idempotency, merchants, payments | `@SpringBootTest` with `RestTestClient` |
 | Architecture | module boundaries | `ModularityTests` |
 | Concurrency | no double spending, no deadlocks | 400 random transfers on 8 threads, then check no balance is negative and the total is unchanged |
-| Integrity | the health checks catch bad data | a test writes a wrong balance on purpose and expects the check to fail |
+| Integrity | the health checks catch bad data | tests write a wrong balance, or an authorization without holds, on purpose and expect the check to fail |
 
 ## Design decisions
 
@@ -294,19 +367,24 @@ created by Flyway migrations in `src/main/resources/db/migration`.
 | Append-only entries and reversals | Editing rows | Full history, and corrections stay visible. |
 | `Rejected` as a value | An exception | Keeps the transaction usable so a decline can be saved. |
 | Idempotency key in the business transaction | A separate "in progress" record | One commit, no orphaned keys, and the database handles concurrent duplicates. |
-| Plain SQL (`JdbcClient`) for the ledger | JPA everywhere | Append-only tables and an explicit locking query. JPA is planned where objects change state (payments). |
+| Plain SQL (`JdbcClient`) for the ledger | JPA everywhere | Append-only tables and an explicit locking query. |
+| JPA for payments | Plain SQL | A payment changes state over time, and JPA tracks the changes and writes the `UPDATE`. |
+| Optimistic locking (`@Version`) on payments | `SELECT ... FOR UPDATE` | Conflicts on one payment are rare. When they happen, the second change should fail, not wait and then run on a payment that has changed. |
+| `DECLINED` saved and returned as `201` | An error response | The merchant can look the decline up later, and a retry with the same key gives the same answer. |
+| Holds check in `payments` | In `bookkeeping` with the other checks | `bookkeeping` must not know about payments. |
 | Supported currencies from system accounts | A configured list | The database already knows which currencies have accounts, so there's nothing to keep in sync. |
 | Fees in basis points (`140` = 1.4%) | A decimal percentage | Integers are exact, like amounts in cents. |
 | API keys stored as SHA-256 hashes | Storing keys, or a slow hash like bcrypt | A leaked database doesn't leak keys. Keys are 32 random bytes, so a fast hash is safe and can be looked up through a unique index. |
-| Holds as a liability account *(planned)* | A "reserved" column on the wallet | Every movement stays double-entry and shows up in statements. |
+| Holds as a liability account | A "reserved" column on the wallet | Every movement stays double-entry and shows up in statements. |
 
 ## Known limitations
 
 - **Busy system accounts.** Every deposit and withdrawal locks
-  `platform.cash.<CCY>`, so they run one at a time per currency. Payments will do
-  the same with holds and fees. Possible fixes: splitting system accounts into
+  `platform.cash.<CCY>`, so they run one at a time per currency. Authorizations
+  do the same with `platform.holds.<CCY>`, and captures will with fees. Possible fixes: splitting system accounts into
   several sub-accounts, or not keeping a locked running balance for them.
 - No currency conversion, partial captures, chargebacks or disputes.
-- No authentication yet. Every endpoint is open until Keycloak is added and
-  merchant API keys are checked on requests.
+- Only payment endpoints check a merchant API key, and they do it in the
+  controller instead of Spring Security. Every other endpoint is open until
+  M5 adds Keycloak.
 - One currency per merchant.

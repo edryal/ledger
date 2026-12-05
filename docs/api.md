@@ -28,12 +28,15 @@ which way the money moves.
 | `GET` | `/v1/transfers/{id}` | a deposit, withdrawal or transfer | - |
 | `POST` | `/v1/merchants` | create a merchant, returns its API key once | - |
 | `GET` | `/v1/merchants/{id}` | a merchant, without its API key | - |
-| `POST` | `/v1/payments` *(planned)* | authorize a payment | required |
-| `GET` | `/v1/payments/{id}` *(planned)* | a payment | - |
+| `POST` | `/v1/payments` | authorize a payment | required |
+| `GET` | `/v1/payments/{id}` | one of the merchant's payments | - |
 | `POST` | `/v1/payments/{id}/capture` *(planned)* | capture | required |
 | `POST` | `/v1/payments/{id}/void` *(planned)* | void | required |
 | `POST` | `/v1/payments/{id}/refunds` *(planned)* | refund all or part | required |
 | `PUT` | `/v1/webhook-endpoint` *(planned)* | set the merchant's webhook URL | - |
+
+Payment endpoints need the merchant's API key, see
+[Authentication](#authentication). The others are open for now.
 
 ## Examples
 
@@ -122,6 +125,62 @@ Location: /v1/merchants/5c0e2f1a-...
 - `api_key` is only in this response. Only a hash is stored, so it can't be
   shown again.
 
+### Authorize a payment
+
+The merchant charges a customer's wallet. The money moves into the platform's
+holds account, where it waits for capture *(planned)*.
+
+```http
+POST /v1/payments
+Content-Type: application/json
+Authorization: Bearer sk_test_3q2-7wEe...
+Idempotency-Key: order-1042
+
+{
+  "customer_account_id": "6bc2e353-...",
+  "amount": {"value": 2599, "currency": "EUR"},
+  "description": "Coffee beans"
+}
+```
+
+```http
+HTTP/1.1 201 Created
+Location: /v1/payments/77d5e98c-...
+
+{
+  "id": "77d5e98c-...",
+  "status": "AUTHORIZED",
+  "merchant_id": "1688227c-...",
+  "customer_account_id": "6bc2e353-...",
+  "amount": {"value": 2599, "currency": "EUR"},
+  "fee": {"value": 61, "currency": "EUR"},
+  "net": {"value": 2538, "currency": "EUR"},
+  "refunded": {"value": 0, "currency": "EUR"},
+  "description": "Coffee beans",
+  "created_at": "2026-12-05T08:23:30.971987Z",
+  "expires_at": "2026-12-12T08:23:30.971987Z"
+}
+```
+
+- `status` is `AUTHORIZED` if the customer had the money, or `DECLINED` if
+  not. Both are `201 Created`: a decline is a valid answer, not an error. A
+  declined payment moves no money but is saved, so it can be looked up.
+- `fee` is calculated from the merchant's fee schedule and stored on the
+  payment. `net` is what the merchant will receive: `amount - fee`.
+- `amount` must be in the merchant's currency and more than the fee.
+- `expires_at` is 7 days after `created_at`. Expiry itself is *(planned)*.
+- `description` is optional, up to 255 characters.
+
+### Get a payment
+
+```http
+GET /v1/payments/77d5e98c-...
+Authorization: Bearer sk_test_3q2-7wEe...
+```
+
+Returns the same body as the authorization. A merchant only sees its own
+payments. Another merchant's payment is `404 not-found`, as if it didn't exist.
+
 ### Statement
 
 ```http
@@ -162,6 +221,11 @@ characters, a UUID works well).
 Failed requests aren't stored, so you can retry them with the same key. Keys
 expire after 24 hours.
 
+For payments, keys are **per merchant**: two merchants can both send
+`order-1`. All other endpoints share one key space until they get
+authentication too. A `DECLINED` payment is a successful response, so a retry
+with the same key returns the same decline. To try again, use a new key.
+
 ## Errors
 
 Errors follow RFC 9457 Problem Details (`application/problem+json`):
@@ -180,24 +244,28 @@ Errors follow RFC 9457 Problem Details (`application/problem+json`):
 | 400 | `missing-idempotency-key` | no or invalid `Idempotency-Key` |
 | 400 | `invalid-cursor` | a `cursor` this API didn't produce |
 | 400 | *(no type)* | invalid JSON, a missing field, a bad UUID, a value out of range |
-| 404 | `not-found` | unknown account, entry, transfer or merchant |
+| 401 | `unauthenticated` | payment request without a valid merchant API key |
+| 404 | `not-found` | unknown account, entry, transfer, merchant or payment, or another merchant's payment |
 | 409 | `duplicate-reference` | an entry with this reference was already posted |
 | 422 | `insufficient-funds` | not enough money |
-| 422 | `currency-mismatch` | the amount's currency isn't the account's |
+| 422 | `currency-mismatch` | the amount's currency isn't the account's, or a payment isn't in the merchant's currency |
 | 422 | `unsupported-currency` | no system accounts for this currency |
 | 422 | `same-account` | transfer source and destination are the same |
+| 422 | `amount-below-fee` | a payment amount not more than the merchant's fee |
 | 422 | `idempotency-key-reused` | key reused for a different request |
 
-Planned: `401`/`403` once authentication exists, and `409 invalid-state-transition`,
-`422 refund-exceeds-captured` and `422 amount-below-fee` for payments.
+Planned: `403` once operator roles exist, and for capture, void and refunds
+`409 invalid-state-transition`, `409 concurrent-modification` and
+`422 refund-exceeds-captured`.
 
-## Authentication *(planned)*
+## Authentication
 
-There's no authentication yet. Planned:
-
-- **Operators** (back office): OAuth2 JWTs from Keycloak, with roles.
-- **Merchants**: API keys (`Authorization: Bearer sk_test_...`). Keys are
-  already created and stored as hashes, but not checked on requests yet.
+- **Merchants** send their API key on payment endpoints:
+  `Authorization: Bearer sk_test_...`. A missing, unknown or revoked key gets
+  `401 unauthenticated`. Today the payments controller checks the key itself.
+  In M5 this moves into Spring Security *(planned)*.
+- **Operators** (back office) *(planned)*: OAuth2 JWTs from Keycloak, with
+  roles. Until then, the other endpoints are open.
 
 ## Webhooks *(planned)*
 

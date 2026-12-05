@@ -14,8 +14,8 @@ part is built.
 - Amounts in different currencies are never added or compared. There is no
   currency conversion.
 - Overflow throws instead of wrapping around.
-- Rounding only happens when calculating fees *(planned)*: `HALF_EVEN` to the
-  currency's minor unit, computed with `BigDecimal`.
+- Rounding only happens when calculating fees: `HALF_EVEN` to the currency's
+  minor unit, computed with `BigDecimal`.
 
 ## Ledger
 
@@ -47,29 +47,55 @@ on its own, as a safety net.
 
 ## Idempotency
 
-- `POST /v1/deposits`, `/v1/withdrawals` and `/v1/transfers` require an
-  `Idempotency-Key` header of 1 to 255 characters.
-- Keys are unique per client. Until authentication exists, all requests count
-  as one client.
+- `POST /v1/deposits`, `/v1/withdrawals`, `/v1/transfers` and `/v1/payments`
+  require an `Idempotency-Key` header of 1 to 255 characters.
+- Keys are unique per client. For payments the client is the merchant, so two
+  merchants can use the same key. Deposits, withdrawals and transfers have no
+  authentication yet, so their requests all count as one client.
 - The same key with the same request returns the stored response with an extra
   `Idempotent-Replayed: true` header.
 - The same key with a different request, or on a different endpoint, gets
   `422 idempotency-key-reused`.
 - Only successful requests are stored. A failed request, such as one with
   insufficient funds, leaves no key, so a retry runs again.
+- A `DECLINED` payment is a successful response (`201`), so it is stored. A
+  retry with the same key returns the same decline, even if the customer has
+  the money by then. Trying again needs a new key.
 - Keys are deleted 24 hours after they were created.
 
-## Payments *(planned)*
+## Payments
 
+- Every payment request carries the merchant's API key. Without a valid one
+  it's refused with `401 unauthenticated`.
+- A merchant takes payments in **one currency**, its own. A payment in another
+  currency is refused with `422 currency-mismatch`.
 - Fee = `percentage x amount`, rounded `HALF_EVEN`, `+ fixed`, from the
-  merchant's fee schedule. It's calculated and stored when the payment is
-  authorized, so changing the schedule later never affects existing payments.
-- An authorization whose amount is not more than its fee is refused.
-- Only full captures. Refunds can be partial, but their total can never exceed
-  the captured amount.
-- Refunds don't return the fee. The merchant pays it.
+  merchant's fee schedule. It's calculated and **stored when the payment is
+  authorized**, so changing the schedule later never affects existing payments.
+- The amount must be **more than the fee**, so the merchant always receives
+  something. Otherwise `422 amount-below-fee`. The `payments` table checks
+  this again (`fee < amount`).
+- **Authorize** books Dr customer, Cr `platform.holds`, with the reference
+  `payment:<id>:authorize`. The money leaves the customer's balance but doesn't
+  reach the merchant yet.
+- If the customer can't afford it, nothing is posted and the payment is saved
+  as `DECLINED`, in the same transaction.
+- A merchant can only see its own payments. Another merchant's payment is
+  `404`, so its existence isn't revealed.
+- Each holds account must always equal the total of the `AUTHORIZED` payments
+  in its currency. `/actuator/health/payments` checks this.
+
+*(planned)*
+
+- **Capture** books Dr holds the amount, Cr merchant balance the net, Cr
+  `platform.fees` the fee. Only full captures.
+- **Void** books Dr holds, Cr customer.
+- Refunds can be partial, but their total can never exceed the captured
+  amount. Refunds don't return the fee. The merchant pays it.
 - Authorizations not captured within **7 days** expire and the money goes back
-  to the customer.
+  to the customer. `expires_at` is already set on every payment.
+- Two changes to the same payment at the same time: one wins, the other gets
+  `409 concurrent-modification`.
 
 ## Time and identifiers
 
