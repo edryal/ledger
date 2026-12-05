@@ -3,6 +3,7 @@ package org.codeberg.edryal.ledger.payments;
 import org.codeberg.edryal.ledger.common.web.Problems;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -38,5 +39,20 @@ class PaymentExceptionHandler {
     @ExceptionHandler
     ProblemDetail refundExceedsCaptured(RefundExceedsCapturedException e) {
         return Problems.of(HttpStatus.UNPROCESSABLE_CONTENT, "refund-exceeds-captured", "Refund exceeds captured", e);
+    }
+
+    @ExceptionHandler
+    ProblemDetail insufficientFunds(InsufficientFundsException e) {
+        return Problems.of(HttpStatus.UNPROCESSABLE_CONTENT, "insufficient-funds", "Insufficient funds", e);
+    }
+
+    // Thrown when @Version finds that another request changed the payment first. Hibernate's message names
+    // internal classes, so the detail is replaced with one for clients.
+    @ExceptionHandler
+    ProblemDetail concurrentModification(ObjectOptimisticLockingFailureException e) {
+        ProblemDetail problem = Problems
+                .of(HttpStatus.CONFLICT, "concurrent-modification", "Concurrent modification", e);
+        problem.setDetail("the payment was changed by another request at the same time, load it and try again");
+        return problem;
     }
 }

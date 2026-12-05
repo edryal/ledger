@@ -2,6 +2,7 @@ package org.codeberg.edryal.ledger.payments;
 
 import java.net.URI;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import org.codeberg.edryal.ledger.bookkeeping.AccountId;
@@ -10,6 +11,7 @@ import org.codeberg.edryal.ledger.common.web.AmountBody;
 import org.codeberg.edryal.ledger.common.web.MoneyBody;
 import org.codeberg.edryal.ledger.merchants.Merchant;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -43,6 +45,9 @@ class PaymentController {
             @Size(max = 255) String description) {
     }
 
+    record RefundRequest(@Valid @NotNull AmountBody amount) {
+    }
+
     record PaymentResponse(
             UUID id,
             PaymentStatus status,
@@ -55,6 +60,12 @@ class PaymentController {
             String description,
             Instant createdAt,
             Instant expiresAt) {
+    }
+
+    record RefundResponse(UUID id, UUID paymentId, MoneyBody amount, Instant createdAt) {
+    }
+
+    record RefundListResponse(List<RefundResponse> data) {
     }
 
     @PostMapping
@@ -81,6 +92,68 @@ class PaymentController {
         return toResponse(service.get(merchant, new PaymentId(id)));
     }
 
+    @PostMapping("/{id}/capture")
+    ResponseEntity<PaymentResponse> capture(
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(name = Idempotency.HEADER, required = false) String key,
+            @PathVariable UUID id) {
+        Merchant merchant = authentication.merchant(authorization);
+        String clientId = "merchant:" + merchant.id();
+
+        // The operation contains the payment ID, so a key reused on another payment is refused. There is no body.
+        String operation = "POST /v1/payments/" + id + "/capture";
+
+        return idempotency.execute(clientId, key, operation, null, PaymentResponse.class, () -> {
+            Payment payment = service.capture(merchant, new PaymentId(id));
+            return ResponseEntity.ok(toResponse(payment));
+        });
+    }
+
+    @PostMapping("/{id}/void")
+    ResponseEntity<PaymentResponse> voidAuthorization(
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(name = Idempotency.HEADER, required = false) String key,
+            @PathVariable UUID id) {
+        Merchant merchant = authentication.merchant(authorization);
+        String clientId = "merchant:" + merchant.id();
+
+        // The operation contains the payment ID, so a key reused on another payment is refused. There is no body.
+        String operation = "POST /v1/payments/" + id + "/void";
+
+        return idempotency.execute(clientId, key, operation, null, PaymentResponse.class, () -> {
+            Payment payment = service.voidAuthorization(merchant, new PaymentId(id));
+            return ResponseEntity.ok(toResponse(payment));
+        });
+    }
+
+    @PostMapping("/{id}/refunds")
+    ResponseEntity<RefundResponse> refund(
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(name = Idempotency.HEADER, required = false) String key,
+            @PathVariable UUID id,
+            @Valid @RequestBody RefundRequest request) {
+        Merchant merchant = authentication.merchant(authorization);
+        String clientId = "merchant:" + merchant.id();
+        String operation = "POST /v1/payments/" + id + "/refunds";
+
+        return idempotency.execute(clientId, key, operation, request, RefundResponse.class, () -> {
+            Refund refund = service.refund(merchant, new PaymentId(id), request.amount().toMoney());
+            return ResponseEntity.status(HttpStatus.CREATED).body(toResponse(id, refund));
+        });
+    }
+
+    @GetMapping("/{id}/refunds")
+    RefundListResponse refunds(
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @PathVariable UUID id) {
+        Merchant merchant = authentication.merchant(authorization);
+        List<RefundResponse> refunds = service.refunds(merchant, new PaymentId(id))
+                .stream()
+                .map(refund -> toResponse(id, refund))
+                .toList();
+        return new RefundListResponse(refunds);
+    }
+
     private static PaymentResponse toResponse(Payment payment) {
         return new PaymentResponse(
                 payment.id().value(),
@@ -94,5 +167,9 @@ class PaymentController {
                 payment.description(),
                 payment.createdAt(),
                 payment.expiresAt());
+    }
+
+    private static RefundResponse toResponse(UUID paymentId, Refund refund) {
+        return new RefundResponse(refund.id().value(), paymentId, MoneyBody.from(refund.amount()), refund.createdAt());
     }
 }

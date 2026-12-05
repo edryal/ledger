@@ -30,9 +30,10 @@ which way the money moves.
 | `GET` | `/v1/merchants/{id}` | a merchant, without its API key | - |
 | `POST` | `/v1/payments` | authorize a payment | required |
 | `GET` | `/v1/payments/{id}` | one of the merchant's payments | - |
-| `POST` | `/v1/payments/{id}/capture` *(planned)* | capture | required |
-| `POST` | `/v1/payments/{id}/void` *(planned)* | void | required |
-| `POST` | `/v1/payments/{id}/refunds` *(planned)* | refund all or part | required |
+| `POST` | `/v1/payments/{id}/capture` | pay the merchant | required |
+| `POST` | `/v1/payments/{id}/void` | cancel and give the money back | required |
+| `POST` | `/v1/payments/{id}/refunds` | refund all or part | required |
+| `GET` | `/v1/payments/{id}/refunds` | the payment's refunds, oldest first | - |
 | `PUT` | `/v1/webhook-endpoint` *(planned)* | set the merchant's webhook URL | - |
 
 Payment endpoints need the merchant's API key, see
@@ -128,7 +129,7 @@ Location: /v1/merchants/5c0e2f1a-...
 ### Authorize a payment
 
 The merchant charges a customer's wallet. The money moves into the platform's
-holds account, where it waits for capture *(planned)*.
+holds account, where it waits for capture or void.
 
 ```http
 POST /v1/payments
@@ -180,6 +181,59 @@ Authorization: Bearer sk_test_3q2-7wEe...
 
 Returns the same body as the authorization. A merchant only sees its own
 payments. Another merchant's payment is `404 not-found`, as if it didn't exist.
+That also holds for capture, void and refunds.
+
+### Capture or void
+
+```http
+POST /v1/payments/77d5e98c-.../capture
+Authorization: Bearer sk_test_3q2-7wEe...
+Idempotency-Key: capture-order-1042
+```
+
+```http
+HTTP/1.1 200 OK
+
+{"id": "77d5e98c-...", "status": "CAPTURED", "amount": {"value": 2599, "currency": "EUR"}, ...}
+```
+
+- **Capture** pays the merchant: the `net` goes to its balance account and the
+  `fee` to the platform. Only the full amount can be captured.
+- **Void** (`POST /v1/payments/{id}/void`) cancels the authorization and the
+  amount goes back to the customer. The status becomes `VOIDED`.
+- Both need an `AUTHORIZED` payment, otherwise `409 invalid-state-transition`.
+- Neither has a body. The response is the payment, like `GET`.
+
+### Refund
+
+```http
+POST /v1/payments/77d5e98c-.../refunds
+Content-Type: application/json
+Authorization: Bearer sk_test_3q2-7wEe...
+Idempotency-Key: refund-order-1042-1
+
+{"amount": {"value": 1000, "currency": "EUR"}}
+```
+
+```http
+HTTP/1.1 201 Created
+
+{
+  "id": "fa25e000-...",
+  "payment_id": "77d5e98c-...",
+  "amount": {"value": 1000, "currency": "EUR"},
+  "created_at": "2026-12-05T08:53:38.818523Z"
+}
+```
+
+- The payment must be `CAPTURED` or `PARTIALLY_REFUNDED`. It becomes
+  `PARTIALLY_REFUNDED`, or `REFUNDED` once the whole amount is back.
+- Refunds add up to at most the payment's `amount`, otherwise
+  `422 refund-exceeds-captured`. The payment's `refunded` shows the total so far.
+- The money comes out of the merchant's balance and the fee is not returned.
+  So a full refund needs the merchant to have the whole amount, not just the
+  `net` it received. If not, `422 insufficient-funds`.
+- `GET /v1/payments/{id}/refunds` lists them as `{"data": [...]}`, oldest first.
 
 ### Statement
 
@@ -219,7 +273,8 @@ characters, a UUID works well).
 | no key | `400 missing-idempotency-key` |
 
 Failed requests aren't stored, so you can retry them with the same key. Keys
-expire after 24 hours.
+expire after 24 hours. For capture, void and refunds the endpoint includes the
+payment ID, so a key already used on another payment is `422 idempotency-key-reused`.
 
 For payments, keys are **per merchant**: two merchants can both send
 `order-1`. All other endpoints share one key space until they get
@@ -247,16 +302,17 @@ Errors follow RFC 9457 Problem Details (`application/problem+json`):
 | 401 | `unauthenticated` | payment request without a valid merchant API key |
 | 404 | `not-found` | unknown account, entry, transfer, merchant or payment, or another merchant's payment |
 | 409 | `duplicate-reference` | an entry with this reference was already posted |
-| 422 | `insufficient-funds` | not enough money |
+| 409 | `invalid-state-transition` | the payment's status doesn't allow it, e.g. capturing a voided payment |
+| 409 | `concurrent-modification` | another request changed the payment at the same moment. Load it and try again. |
+| 422 | `insufficient-funds` | not enough money, also a merchant balance that doesn't cover a refund |
 | 422 | `currency-mismatch` | the amount's currency isn't the account's, or a payment isn't in the merchant's currency |
 | 422 | `unsupported-currency` | no system accounts for this currency |
 | 422 | `same-account` | transfer source and destination are the same |
 | 422 | `amount-below-fee` | a payment amount not more than the merchant's fee |
+| 422 | `refund-exceeds-captured` | refunds would add up to more than the payment's amount |
 | 422 | `idempotency-key-reused` | key reused for a different request |
 
-Planned: `403` once operator roles exist, and for capture, void and refunds
-`409 invalid-state-transition`, `409 concurrent-modification` and
-`422 refund-exceeds-captured`.
+Planned: `403` once operator roles exist.
 
 ## Authentication
 

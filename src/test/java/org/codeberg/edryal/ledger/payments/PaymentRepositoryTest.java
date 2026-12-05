@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
@@ -25,6 +26,9 @@ class PaymentRepositoryTest {
 
     @Autowired
     PaymentRepository payments;
+
+    @Autowired
+    TransactionTemplate transaction;
 
     private final List<UUID> created = new ArrayList<>();
 
@@ -57,6 +61,23 @@ class PaymentRepositoryTest {
 
         assertThat(captured.version()).isEqualTo(1);
         assertThat(payments.findById(payment.id().value()).orElseThrow().status()).isEqualTo(PaymentStatus.CAPTURED);
+    }
+
+    @Test
+    void savesRefundsWithThePayment() {
+        Payment payment = newPayment();
+        payment.capture(Instant.now());
+        payment.refund(Money.of(1000, "EUR"), Instant.now());
+        payment.refund(Money.of(500, "EUR"), Instant.now());
+        payments.save(payment);
+
+        // findById runs in its own transaction, so the lazy refunds must be read inside one too.
+        List<Long> refundAmounts = transaction.execute(status -> {
+            Payment loaded = payments.findById(payment.id().value()).orElseThrow();
+            return loaded.refunds().stream().map(refund -> refund.amount().minorUnits()).toList();
+        });
+
+        assertThat(refundAmounts).containsExactly(1000L, 500L);
     }
 
     @Test

@@ -84,18 +84,28 @@ on its own, as a safety net.
   `404`, so its existence isn't revealed.
 - Each holds account must always equal the total of the `AUTHORIZED` payments
   in its currency. `/actuator/health/payments` checks this.
+- **Capture** books Dr holds the amount, Cr merchant balance the net, Cr
+  `platform.fees` the fee, with the reference `payment:<id>:capture`. A zero
+  fee gets no posting. Only full captures.
+- **Void** books Dr holds, Cr customer, with the reference `payment:<id>:void`.
+- Capture and void need an `AUTHORIZED` payment, refunds a `CAPTURED` or
+  `PARTIALLY_REFUNDED` one. Anything else is `409 invalid-state-transition`.
+- **Refund** books Dr merchant balance, Cr customer, with the reference
+  `payment:<id>:refund:<n>`, where `n` counts the payment's refunds from 1.
+- Refunds can be partial, but their total can never exceed the amount
+  (`422 refund-exceeds-captured`). They must be in the payment's currency.
+- Refunds don't return the fee. The merchant pays it, so a full refund needs
+  the whole amount in the merchant's balance. Otherwise
+  `422 insufficient-funds` and nothing changes.
+- Two changes to the same payment at the same time: one wins, the other gets a
+  `409`. Only one of them ever moves money.
 
 *(planned)*
 
-- **Capture** books Dr holds the amount, Cr merchant balance the net, Cr
-  `platform.fees` the fee. Only full captures.
-- **Void** books Dr holds, Cr customer.
-- Refunds can be partial, but their total can never exceed the captured
-  amount. Refunds don't return the fee. The merchant pays it.
 - Authorizations not captured within **7 days** expire and the money goes back
-  to the customer. `expires_at` is already set on every payment.
-- Two changes to the same payment at the same time: one wins, the other gets
-  `409 concurrent-modification`.
+  to the customer. `expires_at` is already set on every payment. Until the
+  expiry job exists, an `AUTHORIZED` payment past `expires_at` can still be
+  captured or voided.
 
 ## Time and identifiers
 

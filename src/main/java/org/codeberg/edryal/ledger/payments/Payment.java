@@ -3,7 +3,9 @@ package org.codeberg.edryal.ledger.payments;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Currency;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -13,11 +15,15 @@ import org.codeberg.edryal.ledger.merchants.MerchantId;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
@@ -60,6 +66,12 @@ class Payment {
     private Instant createdAt;
     private Instant expiresAt;
     private Instant updatedAt;
+
+    // Saved and loaded with the payment. Loaded lazily, the first time the list is used.
+    @OneToMany(cascade = CascadeType.ALL)
+    @JoinColumn(name = "payment_id", nullable = false, updatable = false)
+    @OrderBy("number")
+    private List<Refund> refunds = new ArrayList<>();
 
     protected Payment() {
     }
@@ -142,8 +154,12 @@ class Payment {
         changeStatus(PaymentStatus.EXPIRED, now);
     }
 
-    void refund(Money refund, Instant now) {
+    /** Gives back part or all of the amount. The fee is not returned, the merchant pays it. */
+    Refund refund(Money refund, Instant now) {
         requireStatus("refund", PaymentStatus.CAPTURED, PaymentStatus.PARTIALLY_REFUNDED);
+        if (!refund.currency().equals(amount().currency())) {
+            throw new CurrencyNotAcceptedException(amount().currency(), refund.currency());
+        }
         if (!refund.isPositive()) {
             throw new IllegalArgumentException("refund must be positive: " + refund);
         }
@@ -153,9 +169,12 @@ class Payment {
             throw new RefundExceedsCapturedException(id(), refund, refundable);
         }
 
+        var created = new Refund(RefundId.newId(), refunds.size() + 1, refund, now);
+        refunds.add(created);
         refundedAmount = Math.addExact(refundedAmount, refund.minorUnits());
         boolean fullyRefunded = refundedAmount == amount;
         changeStatus(fullyRefunded ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED, now);
+        return created;
     }
 
     private void requireStatus(String action, PaymentStatus... allowed) {
@@ -204,6 +223,11 @@ class Payment {
     /** How much can still be refunded. Refunds come out of the full amount, the fee is not returned. */
     Money refundable() {
         return amount().minus(refunded());
+    }
+
+    /** The refunds so far, oldest first. */
+    List<Refund> refunds() {
+        return List.copyOf(refunds);
     }
 
     String description() {

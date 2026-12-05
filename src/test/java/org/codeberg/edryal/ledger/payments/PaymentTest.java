@@ -94,6 +94,27 @@ class PaymentTest {
     }
 
     @Test
+    void refundsAreNumberedInOrder() {
+        Payment payment = captured(2599, 61);
+
+        Refund first = payment.refund(eur(1000), NOW);
+        Refund second = payment.refund(eur(500), NOW);
+
+        assertThat(first.number()).isEqualTo(1);
+        assertThat(second.number()).isEqualTo(2);
+        assertThat(payment.refunds()).containsExactly(first, second);
+    }
+
+    @Test
+    void refundMustBeInThePaymentsCurrency() {
+        Payment payment = captured(2599, 61);
+
+        assertThatThrownBy(() -> payment.refund(Money.of(1000, "USD"), NOW))
+                .isInstanceOf(CurrencyNotAcceptedException.class);
+        assertThat(payment.refunds()).isEmpty();
+    }
+
+    @Test
     void refundMustBePositive() {
         Payment payment = captured(2599, 61);
 

@@ -38,7 +38,7 @@ Dashed lines are planned.
 | `bookkeeping` | Accounts, journal entries, postings, balances, statements, integrity checks. Knows nothing about transfers or payments, only entries with references. | done |
 | `transfers` | Deposits, withdrawals and transfers between accounts. | done |
 | `merchants` | Merchants, fee schedules and API keys. Opens each merchant's balance account through `Ledger`. Webhook settings are planned. | done |
-| `payments` | The payment state machine, authorizations, holds integrity check. Capture, void, refunds and expiry are planned. | authorize done |
+| `payments` | The payment state machine: authorize, capture, void, refunds. Holds integrity check. Expiry is planned. | done except expiry |
 | `webhooks` | Turns payment events into signed HTTP calls with retries. | planned |
 
 Rules between modules:
@@ -165,6 +165,29 @@ key. The rest runs inside the idempotency transaction, like a transfer:
    `Rejected` saves a `DECLINED` one instead. The transaction is still usable
    because the rejection is a value, not an exception.
 
+## Capture, void and refund
+
+Each one follows the same steps inside the idempotency transaction:
+
+1. Load the payment, only if it belongs to the merchant.
+2. Call the state method (`capture()`, `voidAuthorization()`, `refund()`). It
+   checks the status and changes the payment in memory.
+3. **Flush.** Hibernate runs the `UPDATE ... WHERE version = ?` now instead of
+   at commit. If another request changed the payment first, this fails before
+   any money moves.
+4. Post the entry:
+
+| Step | Entry |
+|---|---|
+| capture | Dr holds amount, Cr merchant balance net, Cr fees fee |
+| void | Dr holds amount, Cr customer amount |
+| refund | Dr merchant balance refund, Cr customer refund |
+
+Capture and void can't be rejected, because holds always contains the money
+of an `AUTHORIZED` payment. A refund can be: if the merchant's balance is too
+low, the service throws and the whole transaction, including the payment
+change, rolls back.
+
 ## Payments with JPA
 
 The ledger is append-only, so plain SQL fits it. A payment changes over time
@@ -177,10 +200,16 @@ load an object, change it, and Hibernate writes the `UPDATE` at commit.
 - **`@Version Long version`** gives optimistic locking. Each `UPDATE` adds
   `WHERE version = ?` and increments it. If another transaction changed the
   row in between, 0 rows match and Spring throws
-  `ObjectOptimisticLockingFailureException`. Mapping it to
-  `409 concurrent-modification` comes with capture and void *(planned)*.
+  `ObjectOptimisticLockingFailureException`, which becomes
+  `409 concurrent-modification`.
 - The version is a `Long`, not a `long`: `null` tells Spring Data the payment
   is new, so `save()` inserts it instead of looking for an existing row.
+- **Refunds belong to the payment**: a `@OneToMany` list with
+  `cascade = ALL`. `Payment.refund()` creates the `Refund` and adds it, so the
+  rule "refunds never add up to more than the amount" lives in one class.
+  Hibernate inserts the new refund when the payment is flushed.
+- The list is loaded lazily, the first time it's used. `open-in-view` is off,
+  so it must be read inside the service's transaction, never in the controller.
 - `PaymentRepository` extends `JpaRepository`. `findByIdAndMerchantId` is a
   derived query, and the sum of open authorizations is a JPQL query.
 - Hibernate runs with `ddl-auto: validate`. Flyway owns the schema, and
@@ -216,6 +245,7 @@ erDiagram
     accounts ||--o{ postings : "has many"
     journal_entries ||--|{ postings : "has 2 or more"
     merchants ||--o{ api_keys : "has many"
+    payments ||--o{ payment_refunds : "has many"
 ```
 
 `transfers`, `merchants`, `payments` and `idempotency_keys` belong to other
@@ -343,6 +373,24 @@ Mapped with JPA.
 | `expires_at` | timestamptz | 7 days after `created_at`, partial index where `status = 'AUTHORIZED'` for the expiry job |
 | `updated_at` | timestamptz | |
 
+### payment_refunds
+
+Mapped with JPA as part of `Payment`. Rows are only inserted.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | primary key |
+| `payment_id` | uuid | references `payments`, indexed |
+| `number` | int | 1 for the payment's first refund, 2 for the second, ... used in the reference `payment:<id>:refund:<n>` |
+| `amount` | bigint | minor units, above 0 |
+| `currency` | char(3) | the payment's currency |
+| `created_at` | timestamptz | |
+
+`(payment_id, number)` has no unique constraint on purpose. Hibernate inserts
+the refund before it updates the payment, so with one, two concurrent refunds
+would fail on the constraint (`500`) before `@Version` could answer `409`. The
+unique ledger reference already refuses a number used twice.
+
 `event_publication` is Spring Modulith's own table for events. The schema is
 created by Flyway migrations in `src/main/resources/db/migration`.
 
@@ -354,7 +402,7 @@ created by Flyway migrations in `src/main/resources/db/migration`.
 | Module | `bookkeeping` on its own | `@ApplicationModuleTest` with Testcontainers PostgreSQL |
 | HTTP | endpoints, errors, idempotency, merchants, payments | `@SpringBootTest` with `RestTestClient` |
 | Architecture | module boundaries | `ModularityTests` |
-| Concurrency | no double spending, no deadlocks | 400 random transfers on 8 threads, then check no balance is negative and the total is unchanged |
+| Concurrency | no double spending, no deadlocks | 400 random transfers on 8 threads, then check no balance is negative and the total is unchanged. Concurrent capture and void, and concurrent refunds, then check only the winners moved money. |
 | Integrity | the health checks catch bad data | tests write a wrong balance, or an authorization without holds, on purpose and expect the check to fail |
 
 ## Design decisions
@@ -372,6 +420,8 @@ created by Flyway migrations in `src/main/resources/db/migration`.
 | Optimistic locking (`@Version`) on payments | `SELECT ... FOR UPDATE` | Conflicts on one payment are rare. When they happen, the second change should fail, not wait and then run on a payment that has changed. |
 | `DECLINED` saved and returned as `201` | An error response | The merchant can look the decline up later, and a retry with the same key gives the same answer. |
 | Holds check in `payments` | In `bookkeeping` with the other checks | `bookkeeping` must not know about payments. |
+| A `payment_refunds` table | Only a `refunded_amount` total | Each refund needs its own ledger reference, and merchants (and webhooks later) need to see each one. |
+| Flush the payment before posting | Letting Hibernate write it at commit | A conflict is found before money moves, and concurrent changes to one payment wait on its row lock instead of both posting. |
 | Supported currencies from system accounts | A configured list | The database already knows which currencies have accounts, so there's nothing to keep in sync. |
 | Fees in basis points (`140` = 1.4%) | A decimal percentage | Integers are exact, like amounts in cents. |
 | API keys stored as SHA-256 hashes | Storing keys, or a slow hash like bcrypt | A leaked database doesn't leak keys. Keys are 32 random bytes, so a fast hash is safe and can be looked up through a unique index. |
@@ -380,9 +430,10 @@ created by Flyway migrations in `src/main/resources/db/migration`.
 ## Known limitations
 
 - **Busy system accounts.** Every deposit and withdrawal locks
-  `platform.cash.<CCY>`, so they run one at a time per currency. Authorizations
-  do the same with `platform.holds.<CCY>`, and captures will with fees. Possible fixes: splitting system accounts into
-  several sub-accounts, or not keeping a locked running balance for them.
+  `platform.cash.<CCY>`, so they run one at a time per currency. Payments do
+  the same with `platform.holds.<CCY>` and `platform.fees.<CCY>`. Possible
+  fixes: splitting system accounts into several sub-accounts, or not keeping a
+  locked running balance for them.
 - No currency conversion, partial captures, chargebacks or disputes.
 - Only payment endpoints check a merchant API key, and they do it in the
   controller instead of Spring Security. Every other endpoint is open until
