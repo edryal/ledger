@@ -148,6 +148,58 @@ class PaymentControllerTest {
                 .isEqualTo("/problems/unauthenticated");
     }
 
+    // The merchant is resolved before the body is validated, so a caller without a key learns nothing about
+    // what a valid request looks like.
+    @Test
+    void missingApiKeyIs401EvenWithAnInvalidBody() {
+        client.post()
+                .uri("/v1/payments")
+                .header(Idempotency.HEADER, newKey())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{}")
+                .exchange()
+                .expectStatus()
+                .isUnauthorized()
+                .expectBody()
+                .jsonPath("$.type")
+                .isEqualTo("/problems/unauthenticated");
+    }
+
+    @Test
+    void everyPaymentEndpointNeedsAnApiKey() {
+        String id = UUID.randomUUID().toString();
+
+        client.get().uri("/v1/payments/" + id).exchange().expectStatus().isUnauthorized();
+        client.get().uri("/v1/payments/" + id + "/refunds").exchange().expectStatus().isUnauthorized();
+        for (String action : List.of("capture", "void", "refunds")) {
+            client.post()
+                    .uri("/v1/payments/" + id + "/" + action)
+                    .header(Idempotency.HEADER, newKey())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("{\"amount\": {\"value\": 100, \"currency\": \"EUR\"}}")
+                    .exchange()
+                    .expectStatus()
+                    .isUnauthorized();
+        }
+    }
+
+    @Test
+    void theBearerSchemeIsCaseInsensitive() {
+        String apiKey = createCoffeeShop();
+        AccountId catalin = walletWith(7500);
+        String body = authorizeBody(catalin, 2599);
+
+        client.post()
+                .uri("/v1/payments")
+                .header(HttpHeaders.AUTHORIZATION, "bearer " + apiKey)
+                .header(Idempotency.HEADER, newKey())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .exchange()
+                .expectStatus()
+                .isCreated();
+    }
+
     @Test
     void unknownApiKeyIs401() {
         AccountId catalin = walletWith(7500);

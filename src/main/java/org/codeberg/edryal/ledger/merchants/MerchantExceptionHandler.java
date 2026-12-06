@@ -11,6 +11,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 class MerchantExceptionHandler {
 
     @ExceptionHandler
+    ProblemDetail unauthenticated(UnauthenticatedException e) {
+        return Problems.of(HttpStatus.UNAUTHORIZED, "unauthenticated", "Unauthenticated", e);
+    }
+
+    @ExceptionHandler
     ProblemDetail merchantNotFound(MerchantNotFoundException e) {
         return Problems.of(HttpStatus.NOT_FOUND, "not-found", "Merchant not found", e);
     }

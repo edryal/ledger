@@ -12,11 +12,6 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 class PaymentExceptionHandler {
 
     @ExceptionHandler
-    ProblemDetail unauthenticated(UnauthenticatedException e) {
-        return Problems.of(HttpStatus.UNAUTHORIZED, "unauthenticated", "Unauthenticated", e);
-    }
-
-    @ExceptionHandler
     ProblemDetail paymentNotFound(PaymentNotFoundException e) {
         return Problems.of(HttpStatus.NOT_FOUND, "not-found", "Payment not found", e);
     }

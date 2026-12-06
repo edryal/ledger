@@ -108,8 +108,10 @@ A `CHECK` constraint refuses negative balances even if step 3 had a bug.
 
 ## Payments
 
-The controller finds the merchant from the API key (`MerchantAuthentication`,
-until M5). The merchant ID scopes the idempotency key.
+Controllers declare a `Merchant` parameter. `MerchantAuthentication` in
+`merchants` fills it from the API key, or answers `401` before the method runs
+(until M5 moves this into Spring Security). The merchant ID scopes the
+idempotency key.
 
 **Authorize:** check the currency, calculate the fee, build the `AUTHORIZED`
 payment (its constructor checks amount > fee), post Dr customer, Cr holds. On
