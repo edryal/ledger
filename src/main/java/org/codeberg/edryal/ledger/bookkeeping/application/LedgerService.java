@@ -2,13 +2,16 @@ package org.codeberg.edryal.ledger.bookkeeping.application;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.Currency;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.codeberg.edryal.ledger.bookkeeping.AccountId;
+import org.codeberg.edryal.ledger.bookkeeping.AccountNotAllowedException;
 import org.codeberg.edryal.ledger.bookkeeping.AccountNotFoundException;
 import org.codeberg.edryal.ledger.bookkeeping.AccountType;
 import org.codeberg.edryal.ledger.bookkeeping.CurrencyMismatchException;
@@ -57,6 +60,15 @@ class LedgerService implements Ledger {
     @Transactional(readOnly = true)
     public Money balanceOf(AccountId id) {
         return accounts.findBalance(id).orElseThrow(() -> new AccountNotFoundException(id));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void requireType(AccountId id, AccountType... allowed) {
+        String type = accounts.findType(id).orElseThrow(() -> new AccountNotFoundException(id));
+        if (Arrays.stream(allowed).noneMatch(candidate -> candidate.name().equals(type))) {
+            throw new AccountNotAllowedException(id, type, List.of(allowed));
+        }
     }
 
     @Override

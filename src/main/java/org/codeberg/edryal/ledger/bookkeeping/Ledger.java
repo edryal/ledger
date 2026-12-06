@@ -24,6 +24,16 @@ public interface Ledger {
     Money balanceOf(AccountId id);
 
     /**
+     * Checks that an account is one of the allowed types. System accounts are never allowed, they're only reached
+     * through {@link #systemAccount}. Callers check accounts that come from a request before posting to them,
+     * otherwise a request could move the platform's own money.
+     *
+     * @throws AccountNotFoundException   if the account doesn't exist
+     * @throws AccountNotAllowedException if it's a system account or of another type
+     */
+    void requireType(AccountId id, AccountType... allowed);
+
+    /**
      * The ID of a system account.
      *
      * @throws UnsupportedCurrencyException if there is no such account for this currency

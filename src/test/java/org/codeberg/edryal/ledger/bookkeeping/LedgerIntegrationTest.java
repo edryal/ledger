@@ -57,6 +57,47 @@ class LedgerIntegrationTest {
     }
 
     @Test
+    void requireTypeAcceptsAnAllowedType() {
+        AccountId wallet = openWallet();
+        AccountId merchant = ledger.open(new OpenAccount(AccountType.MERCHANT_BALANCE, EUR, UUID.randomUUID()));
+
+        ledger.requireType(wallet, AccountType.CUSTOMER_WALLET);
+        ledger.requireType(wallet, AccountType.CUSTOMER_WALLET, AccountType.MERCHANT_BALANCE);
+        ledger.requireType(merchant, AccountType.MERCHANT_BALANCE);
+        ledger.requireType(merchant, AccountType.CUSTOMER_WALLET, AccountType.MERCHANT_BALANCE);
+    }
+
+    @Test
+    void requireTypeRefusesAnotherType() {
+        AccountId merchant = ledger.open(new OpenAccount(AccountType.MERCHANT_BALANCE, EUR, UUID.randomUUID()));
+
+        assertThatThrownBy(() -> ledger.requireType(merchant, AccountType.CUSTOMER_WALLET))
+                .isInstanceOf(AccountNotAllowedException.class)
+                .hasMessage("account %s is a MERCHANT_BALANCE account, allowed here: [CUSTOMER_WALLET]", merchant);
+    }
+
+    @Test
+    void requireTypeRefusesEverySystemAccount() {
+        for (Currency currency : ledger.supportedCurrencies()) {
+            for (SystemAccount kind : SystemAccount.values()) {
+                AccountId system = ledger.systemAccount(kind, currency);
+
+                String string = "account %s is a PLATFORM_%s account, allowed here: [CUSTOMER_WALLET, MERCHANT_BALANCE]";
+                assertThatThrownBy(
+                        () -> ledger.requireType(system, AccountType.CUSTOMER_WALLET, AccountType.MERCHANT_BALANCE))
+                                .isInstanceOf(AccountNotAllowedException.class)
+                                .hasMessage(string, system, kind.name());
+            }
+        }
+    }
+
+    @Test
+    void requireTypeOfAnUnknownAccountIsNotFound() {
+        assertThatThrownBy(() -> ledger.requireType(AccountId.newId(), AccountType.CUSTOMER_WALLET))
+                .isInstanceOf(AccountNotFoundException.class);
+    }
+
+    @Test
     void depositIncreasesWalletAndCash() {
         AccountId wallet = openWallet();
         Money cashBefore = ledger.balanceOf(cash());

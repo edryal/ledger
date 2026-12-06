@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.codeberg.edryal.ledger.bookkeeping.AccountId;
+import org.codeberg.edryal.ledger.bookkeeping.AccountType;
 import org.codeberg.edryal.ledger.bookkeeping.Ledger;
 import org.codeberg.edryal.ledger.bookkeeping.PostEntry;
 import org.codeberg.edryal.ledger.bookkeeping.PostResult;
@@ -48,6 +49,9 @@ class PaymentService {
         if (!amount.currency().equals(merchant.currency())) {
             throw new CurrencyNotAcceptedException(merchant.currency(), amount.currency());
         }
+
+        // Only customers pay. Without this a merchant could charge the platform's cash account and create money.
+        ledger.requireType(customerAccount, AccountType.CUSTOMER_WALLET);
 
         PaymentId id = PaymentId.newId();
         Money fee = merchant.feeSchedule().feeFor(amount);

@@ -66,6 +66,12 @@ public class AccountRepository {
         return Money.of(resultSet.getLong("balance"), currency);
     }
 
+    /** The account's type as stored, e.g. {@code CUSTOMER_WALLET} or {@code PLATFORM_HOLDS}. */
+    public Optional<String> findType(AccountId id) {
+        String sql = "SELECT type FROM accounts WHERE id = :id";
+        return jdbc.sql(sql).param("id", id.value()).query(String.class).optional();
+    }
+
     public Optional<AccountId> findIdByCode(String code) {
         String sql = "SELECT id FROM accounts WHERE code = :code";
         return jdbc.sql(sql).param("code", code).query(AccountRepository::accountId).optional();

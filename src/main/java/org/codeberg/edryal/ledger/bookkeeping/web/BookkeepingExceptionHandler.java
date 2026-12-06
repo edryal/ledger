@@ -1,5 +1,6 @@
 package org.codeberg.edryal.ledger.bookkeeping.web;
 
+import org.codeberg.edryal.ledger.bookkeeping.AccountNotAllowedException;
 import org.codeberg.edryal.ledger.bookkeeping.AccountNotFoundException;
 import org.codeberg.edryal.ledger.bookkeeping.CurrencyMismatchException;
 import org.codeberg.edryal.ledger.bookkeeping.DuplicateReferenceException;
@@ -19,6 +20,11 @@ class BookkeepingExceptionHandler {
     @ExceptionHandler
     ProblemDetail accountNotFound(AccountNotFoundException e) {
         return Problems.of(HttpStatus.NOT_FOUND, "not-found", "Account not found", e);
+    }
+
+    @ExceptionHandler
+    ProblemDetail accountNotAllowed(AccountNotAllowedException e) {
+        return Problems.of(HttpStatus.UNPROCESSABLE_CONTENT, "account-not-allowed", "Account not allowed", e);
     }
 
     @ExceptionHandler

@@ -266,6 +266,7 @@ RFC 9457 Problem Details:
 | 422 | `insufficient-funds` | not enough money, also for a refund from the merchant |
 | 422 | `currency-mismatch` | wrong currency for the account or merchant |
 | 422 | `unsupported-currency` | no system accounts for this currency |
+| 422 | `account-not-allowed` | a system account, or a merchant balance as a payment's customer |
 | 422 | `same-account` | transfer to the same account |
 | 422 | `amount-below-fee` | payment amount not above the fee |
 | 422 | `refund-exceeds-captured` | refunds above the payment's amount |

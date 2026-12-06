@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.codeberg.edryal.ledger.bookkeeping.AccountId;
+import org.codeberg.edryal.ledger.bookkeeping.AccountType;
 import org.codeberg.edryal.ledger.bookkeeping.Ledger;
 import org.codeberg.edryal.ledger.bookkeeping.PostEntry;
 import org.codeberg.edryal.ledger.bookkeeping.PostResult;
@@ -75,6 +76,10 @@ class TransferService {
             Money amount,
             String description,
             List<Posting> postings) {
+        // Deposits, withdrawals and transfers only move customer and merchant money, never the platform's own.
+        source.ifPresent(this::requireCustomerOrMerchant);
+        destination.ifPresent(this::requireCustomerOrMerchant);
+
         TransferId id = TransferId.newId();
         var entry = new PostEntry("transfer:" + id, description, postings);
 
@@ -97,5 +102,9 @@ class TransferService {
                 throw new InsufficientFundsException(rejected.accountId(), available, amount);
             }
         };
+    }
+
+    private void requireCustomerOrMerchant(AccountId account) {
+        ledger.requireType(account, AccountType.CUSTOMER_WALLET, AccountType.MERCHANT_BALANCE);
     }
 }

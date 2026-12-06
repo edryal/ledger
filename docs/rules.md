@@ -23,6 +23,10 @@
 7. Customer and merchant accounts never go below zero. Such an entry is refused
    whole.
 
+8. System accounts are only posted to by the operations that own them
+   (deposit, capture, ...). An account given in a request must be a customer or
+   merchant account, else `422 account-not-allowed`.
+
 The database enforces 2, 4, 5, 6 and 7 again with constraints and triggers.
 
 ## Transfers
@@ -72,6 +76,8 @@ Any other step is `409 invalid-state-transition`.
 | expire | Dr holds, Cr customer | `payment:<id>:expire` |
 | refund | Dr merchant, Cr customer | `payment:<id>:refund:<n>` |
 
+- Only customer wallets can be charged. A system account or a merchant balance
+  is `422 account-not-allowed`.
 - A merchant takes payments in its own currency only, else
   `422 currency-mismatch`.
 - Fee = amount x basis points, rounded `HALF_EVEN`, + fixed. It's **stored at
