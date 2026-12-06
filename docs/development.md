@@ -21,49 +21,28 @@ Debug (then attach to `localhost:5005`):
 ./mvnw spring-boot:run -Dspring-boot.run.jvmArguments="-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=5005"
 ```
 
-> Launching from the IDE? Rebuild after changing `application.yaml`,
-> otherwise the old config from `target/classes` is used.
+From the IDE, rebuild after changing `application.yaml`, or the old config in
+`target/classes` is used.
 
-## Demo dashboard
+## Demo
 
 ```sh
-./mvnw spring-boot:run -Dspring-boot.run.profiles=demo
+./mvnw spring-boot:run -Dspring-boot.run.profiles=demo   # http://localhost:8081/demo
 ```
 
-Then open <http://localhost:8081/demo>. Add `?speed=4` to run the scenes
-faster, or `?autoplay` to start them right away.
+- `?speed=4` plays faster, `?autoplay` starts right away.
+- The profile adds the page, `/demo/api/**` endpoints (payment bursts,
+  tamper, repair, rewrite, fast-forward) and runs expiry every 2 seconds.
+  Without it every `/demo` path is `404`.
 
-The `demo` profile (`application-demo.yaml`) adds:
-
-- the page itself, from `src/main/resources/demo/` (plain HTML, CSS and JS, no
-  build step)
-- `POST /demo/api/payment-bursts`: sends many payments at once from server
-  threads, because a browser opens only about 6 connections per site
-- `POST /demo/api/ledger/accounts/{id}/tamper` and `.../repair`: change a
-  stored balance by hand, and rebuild it from the postings
-- `POST /demo/api/ledger/journal-entries/{id}/rewrite`: tries to change
-  postings, always refused by the database
-- `POST /demo/api/payments/{id}/fast-forward`: moves `expires_at` to now
-- the expiry job every 2 seconds instead of every minute, first run 1 second
-  after startup instead of 10
-
-Without the profile none of this exists, and every `/demo` path is `404`.
-
-### Recording the GIFs
-
-`tools/demo-recording` plays all scenes in Chromium, checks the result through
-the API (health UP, every entry balanced), and writes the GIFs in `docs/demo/`.
-It needs Node.js, `ffmpeg` and Chromium. Start with a fresh database so the
-numbers are round:
+Record the GIFs in `docs/demo/` (needs Node.js, `ffmpeg`, Chromium). It also
+checks health and that every entry balances, and exits `1` if not:
 
 ```sh
-docker compose down                                      # fresh database
+docker compose down                                      # fresh database, round numbers
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=demo
 cd tools/demo-recording && npm install && npm run record
 ```
-
-It exits with `1` if a scene fails or a check doesn't hold, so it also works
-as an end-to-end smoke test. `BASE_URL` and `CHROMIUM` change where it looks.
 
 ## Database
 
@@ -86,8 +65,8 @@ docker compose down                            # reset: deletes all data
 
 Queries: [`sql/inspect.sql`](sql/inspect.sql) (balances, entries, trial balance).
 
-> `journal_entries` and `postings` are append-only: `DELETE`/`TRUNCATE` fail.
-> Use `docker compose down` to clear them.
+`journal_entries` and `postings` refuse `DELETE` and `TRUNCATE`. Use
+`docker compose down` to clear them.
 
 ## Migrations
 
