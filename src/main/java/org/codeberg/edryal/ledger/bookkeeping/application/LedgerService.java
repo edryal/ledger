@@ -130,8 +130,7 @@ class LedgerService implements Ledger {
         }
 
         // 5. Write the entry, its postings and the new balances.
-        entries.insert(entry);
-        newBalances.forEach(accounts::updateBalance);
+        entries.insert(entry, newBalances);
         return new PostResult.Posted(entry.id());
     }
 

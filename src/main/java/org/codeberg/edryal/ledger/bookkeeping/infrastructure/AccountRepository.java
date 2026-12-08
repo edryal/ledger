@@ -110,15 +110,6 @@ public class AccountRepository {
         return new AccountBalance(account, resultSet.getLong("balance"));
     }
 
-    public void updateBalance(AccountId id, long balance) {
-        String sql = """
-                UPDATE account_balances
-                SET balance = :balance, updated_at = now()
-                WHERE account_id = :id
-                """;
-        jdbc.sql(sql).param("balance", balance).param("id", id.value()).update();
-    }
-
     public Set<Currency> findSystemCurrencies() {
         String sql = "SELECT DISTINCT currency FROM accounts WHERE type = 'PLATFORM_CASH'";
         return jdbc.sql(sql).query((resultSet, rowNum) -> Currency.getInstance(resultSet.getString("currency"))).set();

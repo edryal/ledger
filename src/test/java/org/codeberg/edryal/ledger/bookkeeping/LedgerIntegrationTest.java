@@ -18,6 +18,7 @@ import org.codeberg.edryal.ledger.common.Money;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.modulith.test.ApplicationModuleTest;
 
 @ApplicationModuleTest
@@ -29,6 +30,9 @@ class LedgerIntegrationTest {
 
     @Autowired
     Ledger ledger;
+
+    @Autowired
+    JdbcClient jdbc;
 
     @Test
     void newAccountStartsAtZero() {
@@ -146,8 +150,70 @@ class LedgerIntegrationTest {
 
         ledger.post(command);
 
+        Money cashBefore = ledger.balanceOf(cash());
+
         assertThatThrownBy(() -> ledger.post(command)).isInstanceOf(DuplicateReferenceException.class);
+        // The entry, its postings and the balances are one statement, so the failed one wrote nothing.
         assertThat(ledger.balanceOf(wallet)).isEqualTo(eur(100));
+        assertThat(ledger.balanceOf(cash())).isEqualTo(cashBefore);
+        assertThat(postingsOf(wallet)).hasSize(1);
+    }
+
+    @Test
+    void postingsAreStoredExactlyAsPosted() {
+        AccountId wallet = openWallet();
+        AccountId merchant = ledger.open(new OpenAccount(AccountType.MERCHANT_BALANCE, EUR, UUID.randomUUID()));
+        var command = new PostEntry(
+                "split:" + UUID.randomUUID(),
+                "split",
+                List.of(
+                        Posting.debit(cash(), eur(1000)),
+                        Posting.credit(wallet, eur(600)),
+                        Posting.credit(merchant, eur(400))));
+
+        var posted = (PostResult.Posted) ledger.post(command);
+
+        String sql = """
+                SELECT p.account_id, p.direction, p.amount, p.currency, p.posted_at = e.posted_at AS same_time
+                FROM postings p
+                JOIN journal_entries e ON e.id = p.entry_id
+                WHERE p.entry_id = :entryId
+                ORDER BY p.amount DESC
+                """;
+        List<String> rows = jdbc.sql(sql).param("entryId", posted.entryId().value()).query((resultSet, rowNum) -> {
+            return "%s %s %d %s %b".formatted(
+                    resultSet.getObject("account_id"),
+                    resultSet.getString("direction"),
+                    resultSet.getLong("amount"),
+                    resultSet.getString("currency"),
+                    resultSet.getBoolean("same_time"));
+        }).list();
+        assertThat(rows).containsExactly(
+                cash() + " DEBIT 1000 EUR true",
+                wallet + " CREDIT 600 EUR true",
+                merchant + " CREDIT 400 EUR true");
+    }
+
+    @Test
+    void severalPostingsOnOneAccountAllCount() {
+        AccountId wallet = openWallet();
+        Money cashBefore = ledger.balanceOf(cash());
+        List<Posting> postings = List.of(
+                Posting.debit(cash(), eur(1000)),
+                Posting.credit(wallet, eur(600)),
+                Posting.credit(wallet, eur(400)));
+        var command = new PostEntry("twice:" + UUID.randomUUID(), "two credits to one wallet", postings);
+
+        ledger.post(command);
+
+        assertThat(ledger.balanceOf(wallet)).isEqualTo(eur(1000));
+        assertThat(ledger.balanceOf(cash())).isEqualTo(cashBefore.plus(eur(1000)));
+        assertThat(postingsOf(wallet)).containsExactlyInAnyOrder(600L, 400L);
+    }
+
+    private List<Long> postingsOf(AccountId account) {
+        String sql = "SELECT amount FROM postings WHERE account_id = :accountId";
+        return jdbc.sql(sql).param("accountId", account.value()).query(Long.class).list();
     }
 
     @Test
