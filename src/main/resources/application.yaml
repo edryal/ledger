@@ -31,3 +31,6 @@ ledger:
       interval: PT1M
       # The first run waits until the app has settled after startup.
       initial-delay: PT10S
+  webhooks:
+    # Only https URLs on public addresses. true also allows http and localhost, for tests and the demo.
+    allow-private-urls: false

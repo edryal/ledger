@@ -9,3 +9,6 @@ ledger:
       interval: PT2S
       # The Expiry scene works right after startup, and tests don't wait 10 seconds for the first run.
       initial-delay: PT1S
+  webhooks:
+    # The demo's receiver runs inside the app, on localhost.
+    allow-private-urls: true

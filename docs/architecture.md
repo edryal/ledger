@@ -10,7 +10,9 @@ flowchart LR
     transfers --> bookkeeping
     payments --> bookkeeping
     payments --> merchants
-    webhooks -.-> merchants
+    webhooks --> merchants
+    webhooks -.-> payments
+    webhooks --> common
     merchants --> bookkeeping
     bookkeeping --> common
     transfers --> common
@@ -27,7 +29,7 @@ flowchart LR
 | `merchants` | Merchants, fee schedules, API keys |
 | `payments` | Payment state machine, holds integrity check, payment events |
 | `demo` | Demo dashboard, only with the `demo` profile. Calls the app over HTTP. |
-| `webhooks` | Signed HTTP calls for payment events *(planned)* |
+| `webhooks` | Merchants' webhook endpoints. Signed HTTP calls for payment events *(planned)* |
 
 - **Moving money is a direct call** to `Ledger` inside the caller's
   transaction. `payments` finds merchants through `MerchantDirectory`.
@@ -232,6 +234,7 @@ from the SQL:
   `journal_entries (posted_at DESC, id DESC)` for the journal.
 - `api_keys` stores a SHA-256 of the key and its first 12 characters, never
   the key.
+- `webhook_endpoints.secret` is stored as plaintext, because signing needs it.
 - `payment_refunds.number` has no unique constraint on purpose. Hibernate
   inserts the refund before updating the payment, so concurrent refunds would
   hit the constraint (`500`) before `@Version` (`409`). The unique ledger
@@ -281,5 +284,5 @@ from the SQL:
   Sub-accounts would fix it.
 - No currency conversion, partial captures, chargebacks or disputes.
 - One currency per merchant.
-- Only payment endpoints are authenticated, in the controller. The rest are
-  open until M5.
+- Only payment and webhook endpoints are authenticated, with an argument
+  resolver instead of Spring Security. The rest are open until M5.

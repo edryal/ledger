@@ -6,3 +6,6 @@ ledger:
     expiry:
       # Tests call AuthorizationExpiry themselves. A background run could expire a test's payment halfway through.
       enabled: false
+  webhooks:
+    # Tests receive webhooks on localhost, over http.
+    allow-private-urls: true

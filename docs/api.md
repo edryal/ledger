@@ -26,9 +26,12 @@ body send `Content-Type: application/json`.
 | `POST` | `/v1/payments/{id}/void` | cancel, money goes back | required |
 | `POST` | `/v1/payments/{id}/refunds` | refund all or part | required |
 | `GET` | `/v1/payments/{id}/refunds` | refunds, oldest first | |
+| `PUT` | `/v1/webhook-endpoint` | set the webhook URL, returns the secret | |
+| `GET` | `/v1/webhook-endpoint` | the webhook URL and secret | |
+| `DELETE` | `/v1/webhook-endpoint` | stop webhooks | |
 
-Payment endpoints need `Authorization: Bearer sk_test_...` with the merchant's
-API key, otherwise `401 unauthenticated`. A merchant only sees its own payments,
+Payment and webhook endpoints need `Authorization: Bearer sk_test_...` with the
+merchant's API key, otherwise `401 unauthenticated`. A merchant only sees its own payments,
 others are `404`. All other endpoints are open until M5 *(planned)*.
 
 ## Accounts and transfers
@@ -271,12 +274,32 @@ RFC 9457 Problem Details:
 | 422 | `amount-below-fee` | payment amount not above the fee |
 | 422 | `refund-exceeds-captured` | refunds above the payment's amount |
 | 422 | `idempotency-key-reused` | key reused for a different request |
+| 422 | `invalid-webhook-url` | not `https`, a private address, or a host that doesn't resolve |
 
-## Webhooks *(planned, M4)*
+## Webhooks
 
-`payment.authorized`, `.declined`, `.captured`, `.voided`, `.expired` and
-`.refunded`, sent to the merchant's URL:
+```http
+PUT /v1/webhook-endpoint
+Authorization: Bearer sk_test_3q2-7wEe...
 
-- signed with `Ledger-Signature: t=<unix>,v1=hex(HMAC-SHA256(secret, t + "." + body))`
-- retried with exponential backoff up to 10 times, then marked `DEAD`
-- delivered at least once, so receivers dedupe by event `id`
+{"url": "https://shop.example/hooks"}
+```
+
+```http
+200 OK
+
+{
+  "url": "https://shop.example/hooks",
+  "secret": "whsec_Jx3...",
+  "created_at": "2026-12-06T10:00:00.123456Z",
+  "updated_at": "2026-12-06T10:00:00.123456Z"
+}
+```
+
+- One endpoint per merchant. `PUT` again changes the URL and keeps the secret.
+- The URL must be `https` on a public address, else `422 invalid-webhook-url`.
+- `DELETE` removes it. Creating it again gives a new secret.
+
+Sending events *(planned, M4)*: `payment.authorized`, `.declined`, `.captured`,
+`.voided`, `.expired` and `.refunded`, signed with `Ledger-Signature`, retried
+with backoff, then marked `DEAD`.
