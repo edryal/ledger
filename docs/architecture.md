@@ -28,7 +28,7 @@ flowchart LR
 | `transfers` | Deposits, withdrawals, transfers |
 | `merchants` | Merchants, fee schedules, API keys |
 | `payments` | Payment state machine, holds integrity check, payment events |
-| `demo` | The demo pages, and a shop that receives webhooks. Only with the `demo` profile. Calls the app over HTTP and has no tables. |
+| `demo` | The demo page, and a shop that receives webhooks. Only with the `demo` profile. Calls the app over HTTP and has no tables. |
 | `webhooks` | Webhook endpoints, signed deliveries of payment events with retries |
 
 - **Moving money is a direct call** to `Ledger` inside the caller's
@@ -237,7 +237,7 @@ sequenceDiagram
 - `ledger.webhooks.dispatch.enabled=false` turns the scheduler off. Tests do
   that and call `WebhookDispatcher.dispatchDue(now)` with the time they want.
 
-## Live demo
+## Demo
 
 ```mermaid
 sequenceDiagram
@@ -363,7 +363,7 @@ from the SQL:
 | Webhooks | a JDK `HttpServer` receives them, the dispatcher runs with chosen times |
 | Demo | `@ActiveProfiles("demo")` with a real port, bursts give exact counts, the journal feed is read like a browser does, webhooks fail and arrive at the demo's shop |
 | Demo page | everything that needs no browser with `node --test`, run by hand |
-| End to end | `tools/demo-recording` clicks through the live demo, tries every attack and records the GIFs, run by hand |
+| End to end | `tools/demo-recording` clicks through the demo, tries every attack and records the GIFs, run by hand |
 
 ## Design decisions
 

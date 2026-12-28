@@ -1,4 +1,4 @@
-// Tests for the live demo's request history. Needs only Node.js 22 or newer:
+// Tests for the demo's request history. Needs only Node.js 22 or newer:
 //   node --test tools/demo-tests/*.test.mjs
 
 import assert from "node:assert/strict";
@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import {
     addRequest, barsOf, KEPT, outcomeOf, readable, readableHeaders, shortPath,
-} from "../../src/main/resources/demo/live/js/requests.js";
+} from "../../src/main/resources/demo/js/requests.js";
 
 const ID = "0b1c2d3e-aaaa-4bbb-8ccc-1234567890ab";
 

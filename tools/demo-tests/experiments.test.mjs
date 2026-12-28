@@ -1,15 +1,15 @@
-// Tests for the live demo's attempts to break the ledger. Needs only Node.js 22 or newer:
+// Tests for the demo's attempts to break the ledger. Needs only Node.js 22 or newer:
 //   node --test tools/demo-tests/*.test.mjs
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { openBook, post } from "../../src/main/resources/demo/live/js/book.js";
+import { openBook, post } from "../../src/main/resources/demo/js/book.js";
 import {
     BURST, countOf, doubleRefundResult, doubleSpendPlan, doubleSpendResult, expiryResult, fakeWebhookResult, NO_PROBLEMS, problemsOf, purchasePlan, raceResult,
     refundPart, retryResult, rewriteResult, richestCustomer,
-} from "../../src/main/resources/demo/live/js/experiments.js";
-import { PRODUCTS } from "../../src/main/resources/demo/live/js/products.js";
+} from "../../src/main/resources/demo/js/experiments.js";
+import { PRODUCTS } from "../../src/main/resources/demo/js/products.js";
 
 const ACCOUNTS = [
     { id: "bank", name: "Bank", kind: "bank" },

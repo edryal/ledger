@@ -6,9 +6,9 @@ import { OTHERS, OUTSIDE } from "./book.js";
 // Lengths in pixels.
 /** Room for a customer's name and balance. */
 const CUSTOMER_LABEL = 96;
-/** From the center of a customer's circle to its label, at the usual size. Also in live.css. */
+/** From the center of a customer's circle to its label, at the usual size. Also in style.css. */
 const LABEL_GAP = 60;
-/** The widths are also in live.css. */
+/** The widths are also in style.css. */
 export const CUSTOMER_PANEL_WIDTH = 196;
 export const PAYMENT_PANEL_WIDTH = 264;
 export const SHOP_PANEL_WIDTH = 264;

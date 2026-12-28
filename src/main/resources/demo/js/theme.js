@@ -1,4 +1,4 @@
-// The page's colors. live.css has one block of Catppuccin colors per theme, chosen by <html data-theme="...">.
+// The page's colors. style.css has one block of Catppuccin colors per theme, chosen by <html data-theme="...">.
 // A small script in index.html sets the first one before anything is drawn, so the page never flashes.
 import { remember } from "./storage.js";
 

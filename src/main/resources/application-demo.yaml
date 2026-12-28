@@ -1,4 +1,4 @@
-# The demo dashboard: ./mvnw spring-boot:run -Dspring-boot.run.profiles=demo, then open http://localhost:8081/demo
+# The demo: ./mvnw spring-boot:run -Dspring-boot.run.profiles=demo, then open http://localhost:8081/demo
 
 ledger:
   payments:
@@ -7,7 +7,7 @@ ledger:
       enabled: true
       # Fast, so a fast-forwarded payment expires on screen within 2 seconds.
       interval: PT2S
-      # The Expiry scene works right after startup, and tests don't wait 10 seconds for the first run.
+      # "Skip 7 days" works right after startup, and tests don't wait 10 seconds for the first run.
       initial-delay: PT1S
   webhooks:
     # The demo's receiver runs inside the app, on localhost.

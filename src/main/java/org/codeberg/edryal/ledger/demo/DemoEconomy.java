@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
 /**
- * The shop and the customers of the live demo. They're created through the public API when someone first opens the
+ * The shop and the customers of the demo. They're created through the public API when someone first opens the
  * page, and kept in memory, so a reload or a second tab shows the same economy. After a restart there is a new one.
  */
 @Component

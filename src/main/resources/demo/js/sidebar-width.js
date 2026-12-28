@@ -3,7 +3,7 @@
 export const SMALLEST = 260;
 export const LARGEST = 640;
 export const USUAL = 340;
-/** The strip with the buttons and the sidebar's border, always visible. The widths are also in live.css. */
+/** The strip with the buttons and the sidebar's border, always visible. The widths are also in style.css. */
 export const STRIP = 65;
 /** Narrower than this, the labels on the map would overlap. */
 export const SMALLEST_MAP = 760;

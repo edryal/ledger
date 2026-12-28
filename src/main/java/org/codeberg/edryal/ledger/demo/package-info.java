@@ -1,6 +1,6 @@
 /**
- * The demo dashboard at {@code /demo}: a page that drives the public API and shows the ledger live, plus a burst
- * endpoint that fires many real requests at once. Everything here exists only with the {@code demo} profile.
+ * The demo at {@code /demo}: a page that drives the public API and shows the ledger live, plus a burst endpoint that
+ * fires many real requests at once. Everything here exists only with the {@code demo} profile.
  *
  * <p>It also plays the shop: {@link org.codeberg.edryal.ledger.demo.DemoShop} receives the webhooks, checks their
  * signatures, and can be offline.

@@ -1,4 +1,4 @@
-// Tests for the live demo's bookkeeping logic. Needs only Node.js 22 or newer:
+// Tests for the demo's bookkeeping logic. Needs only Node.js 22 or newer:
 //   node --test tools/demo-tests/*.test.mjs
 
 import assert from "node:assert/strict";
@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import {
     heldPayments, movesOf, openBook, OTHERS, OUTSIDE, ownership, post, refundablePayments,
-} from "../../src/main/resources/demo/live/js/book.js";
+} from "../../src/main/resources/demo/js/book.js";
 
 const ACCOUNTS = [
     { id: "ana", name: "Ana", kind: "customer" },

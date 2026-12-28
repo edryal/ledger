@@ -26,7 +26,7 @@ Needs JDK 25 and Docker.
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=demo
 ```
 
-Open <http://localhost:8081/demo/live>. It's a small economy with five
+Open <http://localhost:8081/demo>. It's a small economy with five
 customers and a coffee shop, running on the real API:
 
 - **Pay.** Click a customer to buy something, a payment on hold to capture or

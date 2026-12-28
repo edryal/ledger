@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Demo only: makes an authorization's 7 days pass now, so the dashboard can show expiry without waiting a week.
+ * Demo only: makes an authorization's 7 days pass now, so the page can show expiry without waiting a week.
  * Exists only with the {@code demo} profile. The expiry job then expires the payment like any other.
  *
  * <p>Writes {@code expires_at} directly and leaves {@code version} alone: the job loads the payment fresh, and a

@@ -1,4 +1,4 @@
-// Starts the live demo: loads the economy, follows the journal, and draws the page again after every change.
+// Starts the demo: loads the economy, follows the journal, and draws the page again after every change.
 import { render } from "preact";
 
 import { followJournal, labApi, loadEconomy, loadSystemAccounts, shopApi, startOver, webhookApi } from "./api.js";

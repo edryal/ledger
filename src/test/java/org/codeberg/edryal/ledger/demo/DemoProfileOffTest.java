@@ -52,9 +52,7 @@ class DemoProfileOffTest {
     void thePageIsNotServed() {
         client.get().uri("/demo").exchange().expectStatus().isNotFound();
         client.get().uri("/demo/index.html").exchange().expectStatus().isNotFound();
-        client.get().uri("/demo/demo.js").exchange().expectStatus().isNotFound();
-        client.get().uri("/demo/live").exchange().expectStatus().isNotFound();
-        client.get().uri("/demo/live/index.html").exchange().expectStatus().isNotFound();
+        client.get().uri("/demo/js/main.js").exchange().expectStatus().isNotFound();
     }
 
     @Test

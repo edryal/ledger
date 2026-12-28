@@ -1,4 +1,4 @@
-// Clicks through the live demo in Chromium, checks what the page and the API say, and turns the screen recording into
+// Clicks through the demo in Chromium, checks what the page and the API say, and turns the screen recording into
 // GIFs in docs/demo/. Doubles as an end-to-end test: it exits with 1 if anything is off, and then writes no GIF.
 //
 // Needs the app running with the demo profile, and ffmpeg and Chromium installed:
@@ -232,7 +232,7 @@ try {
     for (const scene of scenes) {
         const economy = await fetch(baseUrl + "/demo/api/economy", { method: "POST" });
         check(economy.ok, `new customers for ${scene.play.name}`);
-        await page.goto(baseUrl + "/demo/live");
+        await page.goto(baseUrl + "/demo");
         await customer("Elena").waitFor();
         const tool = page.locator(".strip button", { hasText: scene.tool });
         if (await tool.getAttribute("aria-expanded") !== "true") await click(tool);

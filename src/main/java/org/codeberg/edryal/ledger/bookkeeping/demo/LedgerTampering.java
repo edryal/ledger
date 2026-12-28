@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Demo only: breaks and repairs the ledger on purpose, so the dashboard can show that the integrity check notices and
+ * Demo only: breaks and repairs the ledger on purpose, so the page can show that the integrity check notices and
  * that the journal can't be rewritten. Exists only with the {@code demo} profile.
  *
  * <p>It lives in {@code bookkeeping} because these are bookkeeping's tables. No other module writes them.

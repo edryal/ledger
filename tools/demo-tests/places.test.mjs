@@ -1,14 +1,14 @@
-// Tests for the live demo's map layout. Needs only Node.js 22 or newer:
+// Tests for the demo's map layout. Needs only Node.js 22 or newer:
 //   node --test tools/demo-tests/*.test.mjs
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { OUTSIDE } from "../../src/main/resources/demo/live/js/book.js";
+import { OUTSIDE } from "../../src/main/resources/demo/js/book.js";
 import {
     circleSize, CUSTOMER_PANEL_WIDTH, customerPanelGap, holdsRadius, largestBalls, largestHeld, panelsEnd, placesOf, slotPosition,
     slotSpacing,
-} from "../../src/main/resources/demo/live/js/places.js";
+} from "../../src/main/resources/demo/js/places.js";
 
 const ACCOUNTS = [
     ...["ana", "bogdan", "carol", "dan", "elena"].map((id) => ({ id, kind: "customer" })),

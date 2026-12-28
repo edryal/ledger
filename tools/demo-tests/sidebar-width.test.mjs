@@ -1,4 +1,4 @@
-// Tests for the width of the live demo's sidebar. Needs only Node.js 22 or newer:
+// Tests for the width of the demo's sidebar. Needs only Node.js 22 or newer:
 //   node --test tools/demo-tests/*.test.mjs
 
 import assert from "node:assert/strict";
@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import {
     LARGEST, largestWidth, NARROW_PAGE, possibleWidth, SMALLEST, SMALLEST_MAP, STRIP, USUAL,
-} from "../../src/main/resources/demo/live/js/sidebar-width.js";
+} from "../../src/main/resources/demo/js/sidebar-width.js";
 
 test("a width between the limits is taken as it is", () => {
     assert.equal(possibleWidth(400, 2000), 400);

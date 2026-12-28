@@ -27,17 +27,12 @@ From the IDE, rebuild after changing `application.yaml`, or the old config in
 ## Demo
 
 ```sh
-./mvnw spring-boot:run -Dspring-boot.run.profiles=demo   # http://localhost:8081/demo/live
+./mvnw spring-boot:run -Dspring-boot.run.profiles=demo   # http://localhost:8081/demo
 ```
 
-The `demo` profile adds the pages and the endpoints below, runs expiry every 2
+The `demo` profile adds the page and the endpoints below, runs expiry every 2
 seconds and allows webhooks to `localhost`. Without it every `/demo` path is
 `404`.
-
-| Page | |
-|---|---|
-| `/demo/live` | the live demo, for clicking |
-| `/demo` | the older one, plays scenes. `?speed=4` is faster, `?autoplay` starts right away. Goes away once the live demo can replace it. |
 
 | Endpoint under `/demo/api` | |
 |---|---|
@@ -54,22 +49,22 @@ seconds and allows webhooks to `localhost`. Without it every `/demo` path is
 The economy is kept in memory. After a restart there's a new one, and the old
 accounts stay in the database.
 
-**Working on the live demo:**
+**Working on the page:**
 
-- It's plain JavaScript modules with Preact in `src/main/resources/demo/live`,
+- It's plain JavaScript modules with Preact in `src/main/resources/demo`,
   no build step. While the app runs, edit, run `./mvnw -q resources:resources`
   and reload the page. Java changes need a restart.
 - Everything that can be calculated without a browser is in its own module,
   with tests (needs Node.js 22 or newer): `node --test tools/demo-tests/*.test.mjs`.
 - A new sidebar tool is one more item in `tools` in `js/app.js`.
 - The themes are [Catppuccin](https://catppuccin.com) Latte, Macchiato and
-  Mocha, as CSS variables at the top of `live.css`.
+  Mocha, as CSS variables at the top of `style.css`.
 
 **Try the integrity check:** change a number in `account_balances` with a
 database tool. The page notices after about 3 seconds and offers a repair.
 
 Record the GIFs in `docs/demo/` (needs Node.js, `ffmpeg`, Chromium). It clicks
-through the live demo and tries every attack. It also checks health and that
+through the demo and tries every attack. It also checks health and that
 every entry balances, and exits `1` if anything is off:
 
 ```sh

@@ -1,4 +1,4 @@
-// Tests for how the live demo describes webhooks. Needs only Node.js 22 or newer:
+// Tests for how the demo describes webhooks. Needs only Node.js 22 or newer:
 //   node --test tools/demo-tests/*.test.mjs
 
 import assert from "node:assert/strict";
@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import {
     countText, durationText, failing, MOST_LISTED, needAttention, progressOf, subjectOf,
-} from "../../src/main/resources/demo/live/js/webhooks.js";
+} from "../../src/main/resources/demo/js/webhooks.js";
 
 const NOW = Date.parse("2026-12-28T10:00:00Z");
 const delivery = (status, attempts, seconds) =>

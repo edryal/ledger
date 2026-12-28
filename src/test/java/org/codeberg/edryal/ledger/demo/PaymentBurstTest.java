@@ -18,7 +18,7 @@ import org.springframework.test.web.servlet.client.RestTestClient;
 
 import com.jayway.jsonpath.JsonPath;
 
-/** The dashboard page and the payment bursts behind its double-spend and retry-storm scenes. */
+/** Many payment requests at the same moment. The demo uses it to spend money twice and to retry a payment. */
 // The demo profile turns the expiry job on. Spring keeps this context alive for later test classes, and a job running
 // in the background would expire their payments before they check them, so it's turned off here.
 @SpringBootTest(
@@ -26,7 +26,7 @@ import com.jayway.jsonpath.JsonPath;
         properties = "ledger.payments.expiry.enabled=false")
 @ActiveProfiles("demo")
 @Import(TestcontainersConfiguration.class)
-class DemoDashboardTest {
+class PaymentBurstTest {
 
     @LocalServerPort
     int port;
@@ -36,41 +36,6 @@ class DemoDashboardTest {
     @BeforeEach
     void setUp() {
         client = RestTestClient.bindToServer().baseUrl("http://localhost:" + port).build();
-    }
-
-    @Test
-    void thePageAndItsFilesAreServed() {
-        client.get()
-                .uri("/demo")
-                .exchange()
-                .expectStatus()
-                .is3xxRedirection()
-                .expectHeader()
-                .valueEquals("Location", "/demo/index.html");
-        String page = client.get()
-                .uri("/demo/index.html")
-                .exchange()
-                .expectStatus()
-                .isOk()
-                .expectHeader()
-                .contentTypeCompatibleWith(MediaType.TEXT_HTML)
-                .expectBody(String.class)
-                .returnResult()
-                .getResponseBody();
-        assertThat(page).contains("<title>ledger demo</title>").contains("demo.js").contains("demo.css");
-        client.get().uri("/demo/demo.js").exchange().expectStatus().isOk();
-        client.get().uri("/demo/demo.css").exchange().expectStatus().isOk();
-    }
-
-    @Test
-    void theRedirectKeepsTheQuery() {
-        client.get()
-                .uri("/demo?autoplay&speed=2")
-                .exchange()
-                .expectStatus()
-                .is3xxRedirection()
-                .expectHeader()
-                .valueEquals("Location", "/demo/index.html?autoplay&speed=2");
     }
 
     // 50 payments of 10.00 against 100.00, all at once. Row locks make them run one after another on the wallet, so

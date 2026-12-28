@@ -26,7 +26,7 @@ import org.springframework.test.web.servlet.client.RestTestClient;
 
 import com.jayway.jsonpath.JsonPath;
 
-/** The live demo's shop and customers, and that its page is served. */
+/** The demo's shop and customers, and that its page is served. */
 // The demo profile turns the expiry job on. Spring keeps this context alive for later test classes, and a job running
 // in the background would expire their payments before they check them, so it's turned off here.
 @SpringBootTest(
@@ -133,25 +133,32 @@ class DemoEconomyTest {
     }
 
     @Test
-    void theLivePageAndItsModulesAreServed() {
+    void thePageAndItsFilesAreServed() {
         client.get()
-                .uri("/demo/live")
+                .uri("/demo")
                 .exchange()
                 .expectStatus()
                 .is3xxRedirection()
                 .expectHeader()
-                .valueEquals("Location", "/demo/live/index.html");
+                .valueEquals("Location", "/demo/index.html");
         client.get()
-                .uri("/demo/live/index.html")
+                .uri("/demo/index.html")
                 .exchange()
                 .expectStatus()
                 .isOk()
                 .expectHeader()
                 .contentTypeCompatibleWith(MediaType.TEXT_HTML);
+        client.get()
+                .uri("/demo/style.css")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectHeader()
+                .contentTypeCompatibleWith(MediaType.valueOf("text/css"));
         // Browsers refuse to run a module that isn't served as JavaScript.
         for (String module : List.of("js/main.js", "js/book.js", "vendor/preact.js", "vendor/htm.js")) {
             client.get()
-                    .uri("/demo/live/" + module)
+                    .uri("/demo/" + module)
                     .exchange()
                     .expectStatus()
                     .isOk()
