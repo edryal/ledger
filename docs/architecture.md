@@ -28,7 +28,7 @@ flowchart LR
 | `transfers` | Deposits, withdrawals, transfers |
 | `merchants` | Merchants, fee schedules, API keys |
 | `payments` | Payment state machine, holds integrity check, payment events |
-| `demo` | Demo dashboard, only with the `demo` profile. Calls the app over HTTP. |
+| `demo` | The demo pages, and a shop that receives webhooks. Only with the `demo` profile. Calls the app over HTTP and has no tables. |
 | `webhooks` | Webhook endpoints, signed deliveries of payment events with retries |
 
 - **Moving money is a direct call** to `Ledger` inside the caller's
@@ -237,6 +237,70 @@ sequenceDiagram
 - `ledger.webhooks.dispatch.enabled=false` turns the scheduler off. Tests do
   that and call `WebhookDispatcher.dispatchDue(now)` with the time they want.
 
+## Live demo
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant A as Public API
+    participant DB as PostgreSQL
+    participant F as JournalFeed (demo profile)
+
+    B->>F: GET /demo/api/ledger/journal-feed?since=...
+    F-->>B: event: history
+    B->>A: POST /v1/payments
+    A->>DB: journal entry, committed
+    loop every 100 ms, one virtual thread per browser
+        F->>DB: new entries?
+        F-->>B: event: entries
+    end
+```
+
+- The page gets only journal entries and works out balances and open payments
+  itself. The journal is enough to rebuild everything else.
+- Server-Sent Events: one long HTTP response. The browser reconnects by itself
+  and skips entries it already has.
+- `posted_at` is set before an entry waits for the balance locks, so entries
+  can commit out of order. The feed looks back 10 seconds each time and skips
+  what it already sent.
+- What isn't in the journal comes from the API: a payment's fee before the
+  capture, webhook deliveries (every second) and the integrity checks (every 3
+  seconds).
+
+**Breaking things.** The attacks are real requests, and the page judges only by
+the answers. If the ledger got one wrong, the page would say so.
+
+- A browser opens about 6 connections per site, so the server sends the bursts
+  of 50 to itself. Each request has a virtual thread that waits at a latch, so
+  they start together.
+- Stored balances never come from the page's own calculation. A forged one is
+  found by the integrity checks, like in production.
+
+**The shop.** `DemoShop` plays a merchant: it knows only its webhook secret and
+what arrives over HTTP.
+
+```mermaid
+sequenceDiagram
+    participant D as WebhookDispatcher
+    participant DB as PostgreSQL
+    participant S as DemoShop
+
+    D-)S: POST signed body
+    S-->>D: 503, offline
+    D->>DB: attempts + 1, next attempt in about 30 s
+    Note over DB,S: the shop comes back, "Retry now" can end the wait
+    D-)S: POST the same body, new signature
+    S->>S: check the signature, then remember the event ID
+    S-->>D: 200
+    D->>DB: DELIVERED
+```
+
+- It checks signatures with its own code, written from [api.md](api.md) and not
+  shared with `webhooks`. So the demo also tests that the documentation is
+  enough for a merchant.
+- The waits between attempts are the real ones. "Retry now" only moves
+  `next_attempt_at`, the dispatcher does the rest as usual.
+
 ## Integrity checks
 
 Each runs in one `REPEATABLE READ` snapshot.
@@ -297,8 +361,9 @@ from the SQL:
 | Integrity | write bad data on purpose, expect the check to fail, clean up |
 | Events | a test listener records payloads, `event_publication` rows are counted |
 | Webhooks | a JDK `HttpServer` receives them, the dispatcher runs with chosen times |
-| Demo | `@ActiveProfiles("demo")` with a real port, bursts give exact counts |
-| End to end | `tools/demo-recording`, run by hand |
+| Demo | `@ActiveProfiles("demo")` with a real port, bursts give exact counts, the journal feed is read like a browser does, webhooks fail and arrive at the demo's shop |
+| Demo page | everything that needs no browser with `node --test`, run by hand |
+| End to end | `tools/demo-recording` clicks through the live demo, tries every attack and records the GIFs, run by hand |
 
 ## Design decisions
 
@@ -326,12 +391,15 @@ from the SQL:
 | A lease on claimed webhooks | Holding the row lock while sending | No transaction stays open during network calls. |
 | Webhook key from the event | A random ID per publication | An event handled twice gives one webhook. |
 | HMAC-SHA256 with a timestamp | Signing only the body | Receivers can refuse replayed requests. |
+| Preact without a build step for the demo | React or Svelte with Node.js | Running the demo needs only a JDK and Docker. |
+| Server-Sent Events for the demo | WebSockets | Data only goes one way, and it's plain HTTP. |
+| The demo's shop has its own signature check | Calling `WebhookSignature` | A merchant has only the docs. Shared code would hide a mistake in them. |
 
 ## Known limitations
 
 - Every deposit, withdrawal and payment locks a system account
-  (`platform.cash|holds|fees.<CCY>`), so they serialize per currency.
-  Sub-accounts would fix it.
+  (`platform.cash|holds|fees.<CCY>`), so they serialize per currency, also for
+  different customers. Sub-accounts would fix it.
 - No currency conversion, partial captures, chargebacks or disputes.
 - One currency per merchant.
 - Only payment and webhook endpoints are authenticated, with an argument

@@ -27,16 +27,50 @@ From the IDE, rebuild after changing `application.yaml`, or the old config in
 ## Demo
 
 ```sh
-./mvnw spring-boot:run -Dspring-boot.run.profiles=demo   # http://localhost:8081/demo
+./mvnw spring-boot:run -Dspring-boot.run.profiles=demo   # http://localhost:8081/demo/live
 ```
 
-- `?speed=4` plays faster, `?autoplay` starts right away.
-- The profile adds the page, `/demo/api/**` endpoints (payment bursts,
-  tamper, repair, rewrite, fast-forward) and runs expiry every 2 seconds.
-  Without it every `/demo` path is `404`.
+The `demo` profile adds the pages and the endpoints below, runs expiry every 2
+seconds and allows webhooks to `localhost`. Without it every `/demo` path is
+`404`.
 
-Record the GIFs in `docs/demo/` (needs Node.js, `ffmpeg`, Chromium). It also
-checks health and that every entry balances, and exits `1` if not:
+| Page | |
+|---|---|
+| `/demo/live` | the live demo, for clicking |
+| `/demo` | the older one, plays scenes. `?speed=4` is faster, `?autoplay` starts right away. Goes away once the live demo can replace it. |
+
+| Endpoint under `/demo/api` | |
+|---|---|
+| `GET`, `POST /economy` | the shop and its customers, `POST` starts over with new ones |
+| `GET /ledger/journal-feed` | new journal entries as Server-Sent Events |
+| `POST /payment-bursts` | up to 200 payments at the same moment |
+| `POST /ledger/accounts/{id}/tamper`, `/repair` | change a stored balance only, rebuild it from the journal |
+| `POST /ledger/journal-entries/{id}/rewrite` | try to change an entry, the database refuses (`409`) |
+| `POST /payments/{id}/fast-forward` | make a payment's 7 days pass |
+| `GET /shop`, `PUT /shop/online` | the shop's state, take it offline |
+| `POST /shops/{merchant id}/webhooks` | the shop's webhook URL |
+| `POST /webhook-deliveries/retry-now` | end the wait before the next attempt |
+
+The economy is kept in memory. After a restart there's a new one, and the old
+accounts stay in the database.
+
+**Working on the live demo:**
+
+- It's plain JavaScript modules with Preact in `src/main/resources/demo/live`,
+  no build step. While the app runs, edit, run `./mvnw -q resources:resources`
+  and reload the page. Java changes need a restart.
+- Everything that can be calculated without a browser is in its own module,
+  with tests (needs Node.js 22 or newer): `node --test tools/demo-tests/*.test.mjs`.
+- A new sidebar tool is one more item in `tools` in `js/app.js`.
+- The themes are [Catppuccin](https://catppuccin.com) Latte, Macchiato and
+  Mocha, as CSS variables at the top of `live.css`.
+
+**Try the integrity check:** change a number in `account_balances` with a
+database tool. The page notices after about 3 seconds and offers a repair.
+
+Record the GIFs in `docs/demo/` (needs Node.js, `ffmpeg`, Chromium). It clicks
+through the live demo and tries every attack. It also checks health and that
+every entry balances, and exits `1` if anything is off:
 
 ```sh
 docker compose down                                      # fresh database, round numbers

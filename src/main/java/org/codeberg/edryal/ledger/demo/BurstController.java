@@ -30,6 +30,7 @@ class BurstController {
             @NotBlank String apiKey,
             @NotNull UUID customerAccountId,
             @Valid @NotNull AmountBody amount,
+            String description,
             @Min(1) @Max(200) int count,
             boolean sameIdempotencyKey) {
     }
@@ -43,6 +44,7 @@ class BurstController {
                 request.apiKey(),
                 request.customerAccountId(),
                 request.amount().toMoney(),
+                request.description() == null ? "burst" : request.description(),
                 request.count(),
                 request.sameIdempotencyKey());
         return new BurstResponse(outcome.results(), outcome.elapsedMillis());

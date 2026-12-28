@@ -3,7 +3,7 @@
 A double-entry ledger with a payments API on top. Java 25, Spring Boot 4,
 Spring Modulith, PostgreSQL.
 
-![A payment is authorized, captured, partly refunded, and another one is voided](docs/demo/lifecycle.gif)
+![Ana buys coffee beans, the shop takes the money and refunds a part. Carol's payment is voided.](docs/demo/pay.gif)
 
 - **Double-entry journal.** Every money movement is an entry whose debits equal
   its credits. Entries are append-only, enforced by database triggers.
@@ -26,36 +26,37 @@ Needs JDK 25 and Docker.
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=demo
 ```
 
-Open <http://localhost:8081/demo> and click **Run all scenes**. Without the
-`demo` profile the dashboard and its endpoints don't exist.
+Open <http://localhost:8081/demo/live>. It's a small economy with five
+customers and a coffee shop, running on the real API:
 
+- **Pay.** Click a customer to buy something, a payment on hold to capture or
+  void it, and the shop to refund all or part of a sale.
+- **Break it.** Eight attacks, from spending the same money 50 times to faking a
+  webhook. The page shows what stopped each one.
+- **Take the shop offline.** Its webhooks fail, wait, and arrive once it's
+  back.
+- **Look inside.** Every journal entry, HTTP request and signed webhook is
+  listed.
+
+Without the `demo` profile the demo and its endpoints don't exist.
 `./demo.sh` runs a shorter demo with `curl` in the terminal.
 
-## Scenes
+## What it looks like
 
-<details>
-<summary>No double spending: 50 payments of 10.00 against a wallet with 100.00, at the same instant</summary>
+**Spend the same money 50 times at once.** Only what the wallet can pay goes
+through. The bars show how the requests waited for each other.
 
-![Exactly 10 are authorized and the balance ends at 0.00](docs/demo/double-spend.gif)
-</details>
+![50 payments at the same moment, 7 go through and 43 are declined](docs/demo/break-it.gif)
 
-<details>
-<summary>Retry storm: one payment sent 20 times at once with the same key</summary>
+**Edit a balance in the database.** The integrity check notices, and the balance
+is rebuilt from the journal. The journal itself refuses changes.
 
-![One payment is created, 19 responses are replays](docs/demo/retry-storm.gif)
-</details>
+![The page shows the forged balance, repairs it, and a change to a journal entry is refused](docs/demo/forged-balance.gif)
 
-<details>
-<summary>Tamper detection: a balance edited by hand in the database</summary>
+**Take the shop offline.** The payment still works, and its webhook arrives once
+the shop is back.
 
-![The integrity check names the account, the balance is rebuilt, a journal rewrite is refused](docs/demo/tamper.gif)
-</details>
-
-<details>
-<summary>Expiry: an authorization nobody captures</summary>
-
-![The job expires it and the money goes back](docs/demo/expiry.gif)
-</details>
+![A webhook fails while the shop is offline and is delivered on the second try](docs/demo/shop-offline.gif)
 
 ## Status
 

@@ -100,14 +100,17 @@ class DemoDashboardTest {
 
         String json = burst(apiKey, wallet, 100, 50, false);
 
-        List<Integer> started = JsonPath.read(json, "$.results[*].started_millis");
-        List<Integer> finished = JsonPath.read(json, "$.results[*].finished_millis");
+        List<Integer> started = JsonPath.read(json, "$.results[*].started_micros");
+        List<Integer> finished = JsonPath.read(json, "$.results[*].finished_micros");
         long sumOfDurations = 0;
         for (int i = 0; i < started.size(); i++) {
             sumOfDurations += finished.get(i) - started.get(i);
         }
         int elapsed = JsonPath.read(json, "$.elapsed_millis");
-        assertThat(sumOfDurations).isGreaterThan(elapsed);
+        assertThat(sumOfDurations / 1000).isGreaterThan(elapsed);
+        // No request can start before the burst, or be answered after it ended.
+        assertThat(started).allSatisfy(micros -> assertThat(micros).isNotNegative());
+        assertThat(finished).allSatisfy(micros -> assertThat(micros / 1000).isLessThanOrEqualTo(elapsed));
     }
 
     @Test
@@ -126,6 +129,40 @@ class DemoDashboardTest {
         assertThat(results).filteredOn(result -> Boolean.FALSE.equals(result.get("replayed"))).hasSize(1);
         assertThat(results).filteredOn(result -> Boolean.TRUE.equals(result.get("replayed"))).hasSize(19);
         assertThat(balance(wallet)).isEqualTo(10000 - 2599);
+    }
+
+    @Test
+    void burstPaymentsHaveTheGivenDescription() {
+        String apiKey = createMerchant();
+        String wallet = walletWith(10000);
+        String body = """
+                {"api_key": "%s", "customer_account_id": "%s", "amount": {"value": 280, "currency": "EUR"},
+                 "description": "Espresso", "count": 2, "same_idempotency_key": false}
+                """.formatted(apiKey, wallet);
+        String withDescription = postBurst(body).expectStatus()
+                .isOk()
+                .expectBody(String.class)
+                .returnResult()
+                .getResponseBody();
+        String without = burst(apiKey, wallet, 280, 1, false);
+
+        List<String> described = JsonPath.read(withDescription, "$.results[*].payment_id");
+        assertThat(described).hasSize(2).allSatisfy(id -> assertThat(description(apiKey, id)).isEqualTo("Espresso"));
+        String id = JsonPath.read(without, "$.results[0].payment_id");
+        assertThat(description(apiKey, id)).isEqualTo("burst");
+    }
+
+    private String description(String apiKey, String paymentId) {
+        String json = client.get()
+                .uri("/v1/payments/{id}", paymentId)
+                .header("Authorization", "Bearer " + apiKey)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody(String.class)
+                .returnResult()
+                .getResponseBody();
+        return JsonPath.read(json, "$.description");
     }
 
     @Test

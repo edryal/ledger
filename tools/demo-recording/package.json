@@ -1,7 +1,7 @@
 {
   "name": "ledger-demo-recording",
   "private": true,
-  "description": "Plays the demo dashboard in Chromium, checks the result and records it as GIFs",
+  "description": "Clicks through the live demo in Chromium, checks the result and records it as GIFs",
   "type": "module",
   "scripts": {
     "record": "node record.mjs"

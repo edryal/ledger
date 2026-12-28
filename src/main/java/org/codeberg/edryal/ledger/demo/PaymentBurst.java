@@ -16,7 +16,6 @@ import java.util.concurrent.Future;
 
 import org.codeberg.edryal.ledger.common.Money;
 import org.springframework.context.annotation.Profile;
-import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 import tools.jackson.databind.JsonNode;
@@ -33,39 +32,48 @@ import tools.jackson.databind.json.JsonMapper;
 @Profile("demo")
 class PaymentBurst {
 
-    private final Environment environment;
+    private final LocalApi api;
     private final JsonMapper json;
     private final HttpClient http = HttpClient.newBuilder()
             .version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(5))
             .build();
 
-    PaymentBurst(Environment environment, JsonMapper json) {
-        this.environment = environment;
+    PaymentBurst(LocalApi api, JsonMapper json) {
+        this.api = api;
         this.json = json;
     }
 
-    /** What one request got back. Times are milliseconds since the burst started. */
+    /**
+     * What one request got back. Times are microseconds since the burst started, many are answered in the same
+     * millisecond.
+     */
     record Result(
             int index,
             int httpStatus,
             UUID paymentId,
             String paymentStatus,
             boolean replayed,
-            long startedMillis,
-            long finishedMillis) {
+            long startedMicros,
+            long finishedMicros) {
     }
 
     record Outcome(List<Result> results, long elapsedMillis) {
     }
 
     /**
+     * @param description        what each payment is for
      * @param sameIdempotencyKey true sends every request with one key, like a client retrying, false gives each
      *                           request its own key, like separate purchases
      */
-    Outcome run(String apiKey, UUID customerAccountId, Money amount, int count, boolean sameIdempotencyKey)
-            throws Exception {
-        String body = paymentBody(customerAccountId, amount);
+    Outcome run(
+            String apiKey,
+            UUID customerAccountId,
+            Money amount,
+            String description,
+            int count,
+            boolean sameIdempotencyKey) throws Exception {
+        String body = paymentBody(customerAccountId, amount, description);
         String sharedKey = UUID.randomUUID().toString();
         CountDownLatch ready = new CountDownLatch(count);
         CountDownLatch go = new CountDownLatch(1);
@@ -91,13 +99,13 @@ class PaymentBurst {
         for (Future<Result> future : futures) {
             results.add(future.get());
         }
-        return new Outcome(results, millisSince(start));
+        return new Outcome(results, microsSince(start) / 1000);
     }
 
     private Result send(int index, HttpRequest request, long start) throws Exception {
-        long started = millisSince(start);
+        long started = microsSince(start);
         HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-        long finished = millisSince(start);
+        long finished = microsSince(start);
 
         boolean replayed = response.headers().firstValue("Idempotent-Replayed").isPresent();
         if (response.statusCode() != 201) {
@@ -110,7 +118,7 @@ class PaymentBurst {
     }
 
     private HttpRequest paymentRequest(String apiKey, String idempotencyKey, String body) {
-        return HttpRequest.newBuilder(URI.create(baseUrl() + "/v1/payments"))
+        return HttpRequest.newBuilder(URI.create(api.baseUrl() + "/v1/payments"))
                 .header("Content-Type", "application/json")
                 .header("Authorization", "Bearer " + apiKey)
                 .header("Idempotency-Key", idempotencyKey)
@@ -118,23 +126,19 @@ class PaymentBurst {
                 .build();
     }
 
-    private String paymentBody(UUID customerAccountId, Money amount) {
+    private String paymentBody(UUID customerAccountId, Money amount, String description) {
         var moneyJson = Map.of("value", amount.minorUnits(), "currency", amount.currency().getCurrencyCode());
-        var bodyJson = Map
-                .of("customer_account_id", customerAccountId.toString(), "amount", moneyJson, "description", "burst");
+        var bodyJson = Map.of(
+                "customer_account_id",
+                customerAccountId.toString(),
+                "amount",
+                moneyJson,
+                "description",
+                description);
         return json.writeValueAsString(bodyJson);
     }
 
-    // The port is only known once the server has started, and it's random in tests.
-    private String baseUrl() {
-        Integer port = environment.getProperty("local.server.port", Integer.class);
-        if (port == null) {
-            throw new IllegalStateException("no web server is running, so there is nothing to send requests to");
-        }
-        return "http://localhost:" + port;
-    }
-
-    private static long millisSince(long start) {
-        return Duration.ofNanos(System.nanoTime() - start).toMillis();
+    private static long microsSince(long start) {
+        return (System.nanoTime() - start) / 1000;
     }
 }

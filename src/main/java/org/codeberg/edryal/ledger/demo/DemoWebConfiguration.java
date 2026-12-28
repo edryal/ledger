@@ -23,5 +23,6 @@ class DemoWebConfiguration implements WebMvcConfigurer {
     public void addViewControllers(ViewControllerRegistry registry) {
         // Keeps the query, so /demo?autoplay starts the scenes.
         registry.addRedirectViewController("/demo", "/demo/index.html").setKeepQueryParams(true);
+        registry.addRedirectViewController("/demo/live", "/demo/live/index.html");
     }
 }
