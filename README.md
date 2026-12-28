@@ -39,7 +39,8 @@ customers and a coffee shop, running on the real API:
   listed.
 
 Without the `demo` profile the demo and its endpoints don't exist.
-`./demo.sh` runs a shorter demo with `curl` in the terminal.
+`./demo.sh` shows a deposit, a transfer and a safe retry with `curl` in the
+terminal.
 
 ## What it looks like
 
@@ -53,10 +54,10 @@ is rebuilt from the journal. The journal itself refuses changes.
 
 ![The page shows the forged balance, repairs it, and a change to a journal entry is refused](docs/demo/forged-balance.gif)
 
-**Take the shop offline.** The payment still works, and its webhook arrives once
-the shop is back.
+**Take the shop offline.** It still gets its money, because webhooks only tell it
+what happened. They wait, and arrive once the shop is back.
 
-![A webhook fails while the shop is offline and is delivered on the second try](docs/demo/shop-offline.gif)
+![A payment is captured while the shop is offline, its two webhooks fail and are delivered on the second try](docs/demo/shop-offline.gif)
 
 ## Status
 

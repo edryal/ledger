@@ -22,7 +22,8 @@ fail() {
 
 is_up() { curl -sf "$BASE_URL/actuator/health" >/dev/null 2>&1; }
 
-# post <path> <idempotency-key> <json>  -> prints the response body, keeps the status in $STATUS
+# post <path> <idempotency-key> <json>  -> keeps the response in $BODY and $STATUS
+# Call it directly, not in $(...). That runs in a subshell, and variables set there are lost.
 post() {
     local response
     response=$(curl -s -w '\n%{http_code}' -X POST "$BASE_URL$1" \
@@ -30,12 +31,13 @@ post() {
         ${2:+-H "Idempotency-Key: $2"} \
         -d "$3")
     STATUS=$(tail -n1 <<<"$response")
-    sed '$d' <<<"$response"
+    BODY=$(sed '$d' <<<"$response")
 }
 
 open_wallet() {
     post /v1/accounts "" \
-        "{\"type\": \"CUSTOMER_WALLET\", \"currency\": \"EUR\", \"owner_id\": \"$(uuidgen)\"}" | jq -r .id
+        "{\"type\": \"CUSTOMER_WALLET\", \"currency\": \"EUR\", \"owner_id\": \"$(uuidgen)\"}"
+    jq -r .id <<<"$BODY"
 }
 
 # {"value": 7500, "currency": "EUR"} -> 75.00 EUR
@@ -84,25 +86,28 @@ echo "Bob:     $bob"
 
 step "2. Catalin deposits 100.00 EUR"
 post /v1/deposits "demo-deposit-$catalin" \
-    "{\"account_id\": \"$catalin\", \"amount\": {\"value\": 10000, \"currency\": \"EUR\"}, \"description\": \"Salary\"}" >/dev/null
+    "{\"account_id\": \"$catalin\", \"amount\": {\"value\": 10000, \"currency\": \"EUR\"}, \"description\": \"Salary\"}"
 echo "Catalin: $(balance "$catalin")"
 
 step "3. Catalin sends Bob 25.00 EUR"
 transfer="{\"source_account_id\": \"$catalin\", \"destination_account_id\": \"$bob\",
            \"amount\": {\"value\": 2500, \"currency\": \"EUR\"}, \"description\": \"Dinner\"}"
-first=$(post /v1/transfers "demo-transfer-$catalin" "$transfer" | jq -r .id)
+post /v1/transfers "demo-transfer-$catalin" "$transfer"
+first=$(jq -r .id <<<"$BODY")
 echo "Transfer $first created (HTTP $STATUS)"
 echo "Catalin: $(balance "$catalin")   Bob: $(balance "$bob")"
 
 step "4. The same request is sent again (e.g. after a timeout)"
-second=$(post /v1/transfers "demo-transfer-$catalin" "$transfer" | jq -r .id)
+post /v1/transfers "demo-transfer-$catalin" "$transfer"
+second=$(jq -r .id <<<"$BODY")
 echo "Got transfer $second back (HTTP $STATUS), same ID, nothing moved twice"
 echo "Catalin: $(balance "$catalin")   Bob: $(balance "$bob")"
 
 step "5. Catalin tries to send 500.00 EUR"
 post /v1/transfers "demo-overspend-$catalin" \
     "{\"source_account_id\": \"$catalin\", \"destination_account_id\": \"$bob\",
-      \"amount\": {\"value\": 50000, \"currency\": \"EUR\"}}" | jq -r '"HTTP \(.status): \(.detail)"'
+      \"amount\": {\"value\": 50000, \"currency\": \"EUR\"}}"
+echo "HTTP $STATUS: $(jq -r .detail <<<"$BODY")"
 echo "Catalin: $(balance "$catalin")   Bob: $(balance "$bob")"
 
 step "6. Catalin's statement, newest first"

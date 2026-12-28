@@ -83,14 +83,20 @@ async function shopOffline() {
     await click(onlineSwitch);
     await page.locator(".account.offline").waitFor();
     await buy("Ana", "Coffee beans");
-    await page.locator(".progress.failed").waitFor();
-    await pause(1800);
+    await pause(1200);
+    // The money moves when the shop captures, whether or not it can be told about it.
+    await settle("Capture");
+    await page.locator("button.account.shop", { hasText: "€25.38" }).waitFor();
+    await page.locator(".progress.failed").nth(1).waitFor();
+    await pause(2000);
     await click(onlineSwitch);
     await page.locator(".account.offline").waitFor({ state: "detached" });
     await pause(700);
     await click(page.locator("button.now", { hasText: "Retry now" }));
-    await page.locator(".progress.delivered").waitFor();
-    checkText(await text(page.locator(".progress").first()), "Delivered on try 2", "the webhook arrived once the shop was back");
+    await page.locator(".progress.delivered").nth(1).waitFor();
+    for (const progress of await page.locator(".progress").allInnerTexts()) {
+        checkText(progress, "Delivered on try 2", "the webhook arrived once the shop was back");
+    }
 }
 
 async function otherAttacks() {
