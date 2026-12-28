@@ -104,6 +104,24 @@ Any other step is `409 invalid-state-transition`.
 - A replayed request publishes nothing.
 - `occurredAt` is the instant the payment or refund stores.
 
+## Webhooks
+
+- A merchant has at most one endpoint. Events from before it was set aren't
+  sent.
+- One webhook per event, keyed like ledger references:
+  `payment:<id>:captured`, `payment:<id>:refunded:<refund id>`. An event
+  handled twice still gives one webhook.
+- The body is fixed when the webhook is created. Every attempt sends the same
+  bytes, with a fresh `t` in the signature.
+- `2xx` is `DELIVERED`. Anything else is retried with backoff. The 10th failure
+  is `DEAD`. A retry by hand starts 10 new attempts, sent to the current
+  endpoint. Without an endpoint it's refused.
+- Removing the endpoint cancels pending webhooks.
+- URLs are `https` on public addresses only, checked when set and before every
+  attempt. Redirects are not followed. An attempt has 10 seconds in total.
+- `ledger.webhooks.allow-private-urls=true` allows `http` and private
+  addresses, for tests and the demo.
+
 ## Time and IDs
 
 - Timestamps are UTC (`Instant`, `timestamptz`, ISO 8601 with `Z`), to the

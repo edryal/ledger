@@ -29,6 +29,8 @@ body send `Content-Type: application/json`.
 | `PUT` | `/v1/webhook-endpoint` | set the webhook URL, returns the secret | |
 | `GET` | `/v1/webhook-endpoint` | the webhook URL and secret | |
 | `DELETE` | `/v1/webhook-endpoint` | stop webhooks | |
+| `GET` | `/v1/webhook-deliveries` | sent and pending webhooks, newest first | |
+| `POST` | `/v1/webhook-deliveries/{id}/retry` | send a `DEAD` webhook again | |
 
 Payment and webhook endpoints need `Authorization: Bearer sk_test_...` with the
 merchant's API key, otherwise `401 unauthenticated`. A merchant only sees its own payments,
@@ -261,11 +263,13 @@ RFC 9457 Problem Details:
 | 400 | `invalid-cursor` | a cursor this API didn't produce |
 | 400 | *(none)* | invalid JSON, missing field, bad UUID, value out of range |
 | 401 | `unauthenticated` | no valid merchant API key |
-| 404 | `not-found` | unknown resource, or another merchant's payment |
+| 404 | `not-found` | unknown resource, or another merchant's payment or delivery |
 | 409 | `duplicate-reference` | an entry with this reference exists |
 | 409 | `invalid-state-transition` | the payment's status doesn't allow it |
 | 409 | `authorization-expired` | capture after `expires_at` |
 | 409 | `concurrent-modification` | another request changed the payment at the same moment |
+| 409 | `delivery-not-dead` | retry of a webhook that isn't `DEAD` |
+| 409 | `no-webhook-endpoint` | retry of a webhook, but no endpoint is set |
 | 422 | `insufficient-funds` | not enough money, also for a refund from the merchant |
 | 422 | `currency-mismatch` | wrong currency for the account or merchant |
 | 422 | `unsupported-currency` | no system accounts for this currency |
@@ -300,6 +304,81 @@ Authorization: Bearer sk_test_3q2-7wEe...
 - The URL must be `https` on a public address, else `422 invalid-webhook-url`.
 - `DELETE` removes it. Creating it again gives a new secret.
 
-Sending events *(planned, M4)*: `payment.authorized`, `.declined`, `.captured`,
-`.voided`, `.expired` and `.refunded`, signed with `Ledger-Signature`, retried
-with backoff, then marked `DEAD`.
+Every payment change is then sent to the URL:
+
+```http
+POST https://shop.example/hooks
+Content-Type: application/json
+Ledger-Signature: t=1765015500,v1=5f2b9c...
+
+{
+  "id": "0c9b2f6e-...",
+  "type": "payment.captured",
+  "created_at": "2026-12-06T10:05:00.123456Z",
+  "data": {
+    "payment_id": "77d5e98c-...",
+    "amount": {"value": 2599, "currency": "EUR"},
+    "fee": {"value": 61, "currency": "EUR"},
+    "net": {"value": 2538, "currency": "EUR"}
+  }
+}
+```
+
+| `type` | `data` |
+|---|---|
+| `payment.authorized` | `payment_id`, `customer_account_id`, `amount`, `fee` |
+| `payment.declined` | `payment_id`, `customer_account_id`, `amount` |
+| `payment.captured` | `payment_id`, `amount`, `fee`, `net` |
+| `payment.voided`, `payment.expired` | `payment_id`, `amount` |
+| `payment.refunded` | `payment_id`, `refund_id`, `amount`, `total_refunded` |
+
+- Answer `2xx` within 10 seconds. Anything else is a failure, redirects too.
+- Failures are retried after 30 s, then twice as long each time (1 m, 2 m, ...),
+  plus or minus 20%. After 10 attempts (about 4 hours) the webhook is `DEAD`.
+- The same event can arrive twice. Dedupe by `id`.
+- Events can arrive out of order. `created_at` is when the change happened.
+- Only events after the endpoint was set are sent.
+
+**Verify the signature** before trusting the body:
+
+1. Split the header into `t` (unix seconds) and `v1`.
+2. Compute `hex(HMAC-SHA256(secret, t + "." + body))` over the raw body.
+3. Compare it with `v1` in constant time.
+4. Refuse old `t` values, e.g. older than 5 minutes, so a recorded request
+   can't be sent again.
+
+```python
+import hashlib, hmac, time
+
+def verify(secret: str, header: str, body: bytes) -> bool:
+    parts = dict(part.split("=", 1) for part in header.split(","))
+    signed = parts["t"].encode() + b"." + body
+    expected = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, parts["v1"]) and time.time() - int(parts["t"]) < 300
+```
+
+**Deliveries:**
+
+```http
+GET /v1/webhook-deliveries?status=DEAD&limit=10
+Authorization: Bearer sk_test_3q2-7wEe...
+```
+
+```json
+{
+  "data": [
+    {"id": "0c9b2f6e-...", "event_type": "payment.captured", "status": "DEAD", "attempts": 10,
+     "next_attempt_at": null, "last_attempt_at": "2026-12-06T14:21:13.120345Z",
+     "last_error": "HTTP 503", "created_at": "2026-12-06T10:05:00.140213Z",
+     "delivered_at": null, "event": {"id": "0c9b2f6e-...", "type": "payment.captured", "...": "..."}}
+  ]
+}
+```
+
+- `status` is `PENDING`, `DELIVERED`, `DEAD` or `CANCELLED`. Leave it out for
+  all. `limit` is 1 to 100, default 50.
+- `last_error` is `HTTP <status>`, `timed out` or `could not connect: ...`.
+- `POST /v1/webhook-deliveries/{id}/retry` sends a `DEAD` webhook again with 10
+  new attempts, else `409 delivery-not-dead`. It goes to the current endpoint.
+  Without one it's `409 no-webhook-endpoint`.
+- `DELETE /v1/webhook-endpoint` cancels pending webhooks (`CANCELLED`).

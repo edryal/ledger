@@ -12,3 +12,5 @@ ledger:
   webhooks:
     # The demo's receiver runs inside the app, on localhost.
     allow-private-urls: true
+    dispatch:
+      initial-delay: PT1S

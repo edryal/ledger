@@ -13,6 +13,8 @@ Spring Modulith, PostgreSQL.
   gets the first response back.
 - **Card-style payments.** Authorize, capture with fees, void, partial refunds,
   expiry after 7 days, and an event for every change.
+- **Signed webhooks.** Every payment change is sent to the merchant's URL,
+  signed with HMAC-SHA256, and retried with backoff for about 4 hours.
 - **Self-checking.** Health checks recompute every balance from the journal and
   compare holds with open authorizations.
 
@@ -62,7 +64,7 @@ Open <http://localhost:8081/demo> and click **Run all scenes**. Without the
 | M1 bookkeeping core | done |
 | M2 deposits, withdrawals, transfers, idempotency | done |
 | M3 merchants and payments | done |
-| M4 signed webhooks with retries | planned |
+| M4 signed webhooks with retries | done |
 | M5 Keycloak, API keys in Spring Security, OpenAPI | planned |
 
 ## Docs

@@ -62,6 +62,19 @@ class WebhookEndpointRepository {
         return new WebhookEndpoint(merchantId, url, resultSet.getString("secret"), createdAt, updatedAt);
     }
 
+    /**
+     * Keeps the merchant's endpoint from being deleted until the current transaction ends.
+     *
+     * <p>{@code FOR KEY SHARE} is the weakest row lock. It blocks a {@code DELETE}, but not a change of the URL or
+     * another {@code FOR KEY SHARE}. If a delete is already running, this waits for it and then finds nothing.
+     *
+     * @return whether the merchant has an endpoint
+     */
+    boolean lock(MerchantId merchantId) {
+        String sql = "SELECT merchant_id FROM webhook_endpoints WHERE merchant_id = :merchantId FOR KEY SHARE";
+        return jdbc.sql(sql).param("merchantId", merchantId.value()).query(UUID.class).optional().isPresent();
+    }
+
     /** @return whether there was an endpoint to delete */
     boolean delete(MerchantId merchantId) {
         String sql = "DELETE FROM webhook_endpoints WHERE merchant_id = :merchantId";

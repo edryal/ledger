@@ -10,8 +10,8 @@ flowchart LR
     transfers --> bookkeeping
     payments --> bookkeeping
     payments --> merchants
+    webhooks --> payments
     webhooks --> merchants
-    webhooks -.-> payments
     webhooks --> common
     merchants --> bookkeeping
     bookkeeping --> common
@@ -29,7 +29,7 @@ flowchart LR
 | `merchants` | Merchants, fee schedules, API keys |
 | `payments` | Payment state machine, holds integrity check, payment events |
 | `demo` | Demo dashboard, only with the `demo` profile. Calls the app over HTTP. |
-| `webhooks` | Merchants' webhook endpoints. Signed HTTP calls for payment events *(planned)* |
+| `webhooks` | Webhook endpoints, signed deliveries of payment events with retries |
 
 - **Moving money is a direct call** to `Ledger` inside the caller's
   transaction. `payments` finds merchants through `MerchantDirectory`.
@@ -178,7 +178,7 @@ sequenceDiagram
     participant S as PaymentService
     participant R as Event registry
     participant DB as PostgreSQL
-    participant L as Listener (webhooks, planned)
+    participant L as Listener (webhooks)
 
     S->>R: publishEvent(Captured)
     R->>DB: INSERT event_publication (same transaction)
@@ -193,7 +193,49 @@ sequenceDiagram
 - Listeners use `@ApplicationModuleListener`: async, after commit, in their own
   transaction.
 - A failed listener leaves its publication incomplete, so the event isn't lost
-  (transactional outbox). Resending comes with webhooks *(planned)*.
+  (transactional outbox). It's handled again on the next start
+  (`republish-outstanding-events-on-restart`).
+- `CompletedEventCleanup` deletes completed publications after 7 days.
+
+## Webhooks
+
+```mermaid
+sequenceDiagram
+    participant P as payments
+    participant L as WebhookListener
+    participant DB as PostgreSQL
+    participant D as WebhookDispatcher
+    participant M as Merchant
+
+    P-)L: PaymentEvent, after commit
+    L->>DB: INSERT webhook_deliveries ON CONFLICT (event_key) DO NOTHING
+    loop every second
+        D->>DB: claim due rows, lease them for 30 s
+        D-)M: POST signed body, no transaction open
+        D->>DB: DELIVERED, or attempts + 1 and the next attempt time
+    end
+```
+
+- **Outbox.** The listener only writes a row. A slow merchant never holds a
+  transaction or a listener thread.
+- **Claim.** One statement selects due rows `FOR UPDATE OF d SKIP LOCKED`,
+  moves `next_attempt_at` 30 s ahead (the lease) and returns them. A second
+  dispatcher skips them. If the app dies mid-send, the lease ends and they're
+  sent again.
+- **Send.** Up to 50 at once on virtual threads. A full batch runs the next
+  one right away. Each attempt has 10 s in total (`sendAsync().get(timeout)`),
+  less than the lease. `HttpRequest.timeout` alone only covers the status line.
+- **Record.** Only if `attempts` is still what was claimed, so a late answer
+  can't overwrite a newer attempt.
+- **Retry by hand.** Locks the endpoint row (`FOR KEY SHARE`) before the webhook
+  goes back to `PENDING`. So a `DELETE` of the endpoint either comes first and
+  the retry is refused, or waits and then cancels the webhook.
+- **SSRF.** The merchant picks the URL, the app calls it. So only `https`, and
+  the host must resolve to public addresses only (no loopback, private,
+  link-local, `100.64/10` or multicast), checked when set and before every
+  attempt. No redirects, the response body is thrown away.
+- `ledger.webhooks.dispatch.enabled=false` turns the scheduler off. Tests do
+  that and call `WebhookDispatcher.dispatchDue(now)` with the time they want.
 
 ## Integrity checks
 
@@ -235,6 +277,9 @@ from the SQL:
 - `api_keys` stores a SHA-256 of the key and its first 12 characters, never
   the key.
 - `webhook_endpoints.secret` is stored as plaintext, because signing needs it.
+- `webhook_deliveries.event_key` is unique. A partial index on
+  `next_attempt_at WHERE status = 'PENDING'` keeps the dispatcher's query
+  small however many webhooks were sent.
 - `payment_refunds.number` has no unique constraint on purpose. Hibernate
   inserts the refund before updating the payment, so concurrent refunds would
   hit the constraint (`500`) before `@Version` (`409`). The unique ledger
@@ -251,6 +296,7 @@ from the SQL:
 | Concurrency | 400 random transfers on 8 threads, concurrent capture and void, concurrent refunds |
 | Integrity | write bad data on purpose, expect the check to fail, clean up |
 | Events | a test listener records payloads, `event_publication` rows are counted |
+| Webhooks | a JDK `HttpServer` receives them, the dispatcher runs with chosen times |
 | Demo | `@ActiveProfiles("demo")` with a real port, bursts give exact counts |
 | End to end | `tools/demo-recording`, run by hand |
 
@@ -276,6 +322,10 @@ from the SQL:
 | Supported currencies from system accounts | A config list | Nothing to keep in sync. |
 | One transaction per expired payment | One per batch | A conflict fails alone. |
 | Capture refused from `expires_at`, void allowed | Both until the job runs | An expired authorization must not pay the merchant. |
+| Webhook outbox table and a dispatcher | Sending from the listener | Retries need state, and no network call inside a transaction. |
+| A lease on claimed webhooks | Holding the row lock while sending | No transaction stays open during network calls. |
+| Webhook key from the event | A random ID per publication | An event handled twice gives one webhook. |
+| HMAC-SHA256 with a timestamp | Signing only the body | Receivers can refuse replayed requests. |
 
 ## Known limitations
 
@@ -286,3 +336,10 @@ from the SQL:
 - One currency per merchant.
 - Only payment and webhook endpoints are authenticated, with an argument
   resolver instead of Spring Security. The rest are open until M5.
+- Webhook secrets are stored as plaintext. Encrypting them needs a key kept
+  outside the database.
+- DNS rebinding: the URL's host is checked, then the HTTP client resolves it
+  again to connect. A host that answers differently the second time gets
+  through. Pinning the checked address needs a custom connection layer.
+- A webhook listener that fails (e.g. the database is down) is retried only on
+  the next start.

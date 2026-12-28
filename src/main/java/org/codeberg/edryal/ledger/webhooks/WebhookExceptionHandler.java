@@ -16,6 +16,21 @@ class WebhookExceptionHandler {
     }
 
     @ExceptionHandler
+    ProblemDetail deliveryNotFound(DeliveryNotFoundException e) {
+        return Problems.of(HttpStatus.NOT_FOUND, "not-found", "Delivery not found", e);
+    }
+
+    @ExceptionHandler
+    ProblemDetail deliveryNotDead(DeliveryNotDeadException e) {
+        return Problems.of(HttpStatus.CONFLICT, "delivery-not-dead", "Delivery not dead", e);
+    }
+
+    @ExceptionHandler
+    ProblemDetail noEndpoint(NoWebhookEndpointException e) {
+        return Problems.of(HttpStatus.CONFLICT, "no-webhook-endpoint", "No webhook endpoint", e);
+    }
+
+    @ExceptionHandler
     ProblemDetail endpointNotFound(WebhookEndpointNotFoundException e) {
         return Problems.of(HttpStatus.NOT_FOUND, "not-found", "Webhook endpoint not found", e);
     }

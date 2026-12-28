@@ -14,6 +14,10 @@ spring:
       enabled: true
   jackson:
     property-naming-strategy: SNAKE_CASE
+  modulith:
+    events:
+      # An event whose listener failed (for example during a crash) is handled again on the next start.
+      republish-outstanding-events-on-restart: true
   jpa:
     open-in-view: false
     hibernate:
@@ -34,3 +38,8 @@ ledger:
   webhooks:
     # Only https URLs on public addresses. true also allows http and localhost, for tests and the demo.
     allow-private-urls: false
+    request-timeout: PT10S
+    dispatch:
+      enabled: true
+      interval: PT1S
+      initial-delay: PT10S

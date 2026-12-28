@@ -9,3 +9,14 @@ ledger:
   webhooks:
     # Tests receive webhooks on localhost, over http.
     allow-private-urls: true
+    # Short, so the timeout test doesn't wait 10 seconds.
+    request-timeout: PT2S
+    dispatch:
+      # Tests call WebhookDispatcher themselves, like the expiry job.
+      enabled: false
+
+spring:
+  modulith:
+    events:
+      # Each test context would otherwise rerun the unfinished events of contexts that came before it.
+      republish-outstanding-events-on-restart: false

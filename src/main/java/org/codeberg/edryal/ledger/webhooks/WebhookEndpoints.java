@@ -14,10 +14,15 @@ import org.springframework.transaction.annotation.Transactional;
 class WebhookEndpoints {
 
     private final WebhookEndpointRepository endpoints;
+    private final WebhookDeliveryRepository deliveries;
     private final WebhookUrlPolicy urlPolicy;
 
-    WebhookEndpoints(WebhookEndpointRepository endpoints, WebhookUrlPolicy urlPolicy) {
+    WebhookEndpoints(
+            WebhookEndpointRepository endpoints,
+            WebhookDeliveryRepository deliveries,
+            WebhookUrlPolicy urlPolicy) {
         this.endpoints = endpoints;
+        this.deliveries = deliveries;
         this.urlPolicy = urlPolicy;
     }
 
@@ -34,10 +39,15 @@ class WebhookEndpoints {
         return endpoints.find(merchantId).orElseThrow(WebhookEndpointNotFoundException::new);
     }
 
-    /** @throws WebhookEndpointNotFoundException if the merchant has none */
+    /**
+     * Removes the endpoint and cancels deliveries that weren't sent yet.
+     *
+     * @throws WebhookEndpointNotFoundException if the merchant has none
+     */
     void delete(MerchantId merchantId) {
         if (!endpoints.delete(merchantId)) {
             throw new WebhookEndpointNotFoundException();
         }
+        deliveries.cancelPending(merchantId);
     }
 }

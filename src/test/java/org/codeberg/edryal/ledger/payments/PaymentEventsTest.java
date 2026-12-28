@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -461,12 +462,15 @@ class PaymentEventsTest {
         return events;
     }
 
-    /** The event types stored for this payment, oldest first. Written in the business transaction, so never late. */
+    /**
+     * The event types stored for this payment and the test's recorder, oldest first. Written in the business
+     * transaction, so never late. Other listeners, like the webhooks one, get rows of their own.
+     */
     private List<String> storedTypes(PaymentId id) {
         String sql = """
                 SELECT event_type
                 FROM event_publication
-                WHERE serialized_event LIKE :pattern
+                WHERE serialized_event LIKE :pattern AND listener_id LIKE '%EventRecorder%'
                 ORDER BY publication_date
                 """;
         return jdbc.sql(sql).param("pattern", "%" + id + "%").query(String.class).list();
@@ -477,9 +481,16 @@ class PaymentEventsTest {
         return jdbc.sql(sql).query(Long.class).single();
     }
 
+    /**
+     * This payment's events, read back through the registry from the test recorder's completed publications. Other
+     * listeners, like the webhooks one, have publications of their own.
+     */
     private List<Object> completedEventsFor(PaymentId id) {
+        String sql = "SELECT id FROM event_publication WHERE listener_id LIKE '%EventRecorder%'";
+        Set<UUID> recorderPublications = Set.copyOf(jdbc.sql(sql).query(UUID.class).list());
         return completedPublications.findAll()
                 .stream()
+                .filter(publication -> recorderPublications.contains(publication.getIdentifier()))
                 .map(EventPublication::getEvent)
                 .filter(event -> event instanceof PaymentEvent paymentEvent && paymentEvent.paymentId().equals(id))
                 .toList();

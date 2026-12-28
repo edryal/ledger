@@ -83,3 +83,7 @@ Queries: [`sql/inspect.sql`](sql/inspect.sql) (balances, entries, trial balance)
 ```
 
 Integration tests use their own throwaway Postgres, never the dev database.
+
+`src/test/resources/config/application.yaml` turns the background jobs
+(expiry, webhook dispatch) off and allows webhooks to `localhost`. Tests call
+the jobs themselves with the time they want.
